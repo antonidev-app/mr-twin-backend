@@ -1,0 +1,31 @@
+meta {
+  name: 18. Update Banner
+  type: http
+  seq: 18
+}
+
+post {
+  url: {{base_url}}/api/admin/banners/{{banner_id}}
+  body: multipartForm
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{admin_token}}
+}
+
+body:multipart-form {
+  _method: PUT
+  title: Promo Akhir Tahun
+  link_url: https://example.com/promo
+  is_active: 1
+  sort_order: 0
+  image: @file(/absolute/path/to/an/image.jpg)
+}
+
+docs {
+  Multipart PUT can't be parsed by PHP directly, so this spoofs the
+  method via a `_method` field instead (Laravel's standard fix). Drop
+  the `image` field entirely to keep the current image — only send it
+  when replacing the file, which deletes the old one from disk first.
+}

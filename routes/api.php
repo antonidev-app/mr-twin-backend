@@ -2,10 +2,12 @@
 
 use App\Http\Controllers\Accurate\AccurateConnectionController;
 use App\Http\Controllers\Admin\AuthController as AdminAuthController;
+use App\Http\Controllers\Admin\BannerController as AdminBannerController;
 use App\Http\Controllers\Admin\OrderController as AdminOrderController;
 use App\Http\Controllers\Admin\ProductController as AdminProductController;
 use App\Http\Controllers\Admin\SyncController as AdminSyncController;
 use App\Http\Controllers\Auth\CustomerAuthController;
+use App\Http\Controllers\Catalog\BannerController;
 use App\Http\Controllers\Catalog\ProductController;
 use App\Http\Controllers\Customer\OrderController;
 use App\Http\Controllers\Webhooks\MidtransWebhookController;
@@ -17,6 +19,7 @@ Route::prefix('catalog')->group(function () {
     Route::get('products/{product}', [ProductController::class, 'show']);
     Route::get('products/{product}/related', [ProductController::class, 'related']);
     Route::get('categories', [ProductController::class, 'categories']);
+    Route::get('banners', [BannerController::class, 'index']);
 });
 
 // Public customer auth.
@@ -77,6 +80,17 @@ Route::prefix('admin')->group(function () {
             Route::get('/', [AdminOrderController::class, 'index']);
             Route::get('{order}', [AdminOrderController::class, 'show']);
             Route::patch('{order}', [AdminOrderController::class, 'update']);
+        });
+
+        Route::prefix('banners')->group(function () {
+            Route::get('/', [AdminBannerController::class, 'index']);
+            Route::get('{banner}', [AdminBannerController::class, 'show']);
+            Route::post('/', [AdminBannerController::class, 'store']);
+            // Multipart PUT can't be parsed by PHP directly, so the client
+            // sends POST with a spoofed `_method=PUT` field (Laravel's
+            // standard fix — see MethodOverride middleware).
+            Route::post('{banner}', [AdminBannerController::class, 'update']);
+            Route::delete('{banner}', [AdminBannerController::class, 'destroy']);
         });
     });
 });

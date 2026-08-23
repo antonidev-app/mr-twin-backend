@@ -1,0 +1,26 @@
+meta {
+  name: 15. List Banners
+  type: http
+  seq: 15
+}
+
+get {
+  url: {{base_url}}/api/admin/banners?per_page=20
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{admin_token}}
+}
+
+params:query {
+  q:
+  is_active:
+  per_page: 20
+}
+
+docs {
+  Paginated, ordered by sort_order. q matches against title
+  (case-insensitive substring), is_active filters exactly.
+}

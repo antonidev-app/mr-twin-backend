@@ -1,0 +1,18 @@
+meta {
+  name: List Banners
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{base_url}}/api/catalog/banners
+  body: none
+  auth: none
+}
+
+docs {
+  Active banners only (is_active=true), ordered by sort_order. Returned
+  shape omits is_active/sort_order — the storefront only needs
+  id/title/image/link_url. link_url is null when the banner isn't
+  clickable.
+}

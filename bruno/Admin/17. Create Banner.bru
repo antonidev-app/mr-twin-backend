@@ -1,0 +1,32 @@
+meta {
+  name: 17. Create Banner
+  type: http
+  seq: 17
+}
+
+post {
+  url: {{base_url}}/api/admin/banners
+  body: multipartForm
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{admin_token}}
+}
+
+body:multipart-form {
+  title: Promo Akhir Tahun
+  link_url: https://example.com/promo
+  is_active: 1
+  sort_order: 0
+  image: @file(/absolute/path/to/an/image.jpg)
+}
+
+docs {
+  Replace the @file(...) path with a real image on your machine before
+  sending — Bruno doesn't ship a sample file. Creates the banner row
+  first, then stores the image to storage/app/public/banners/{id}/...
+  via the `public` disk (needs `php artisan storage:link` once).
+  title and image are required; link_url is optional (banner renders
+  without a click-through when omitted).
+}
