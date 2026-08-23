@@ -2,13 +2,13 @@
 
 namespace App\Http\Controllers\Customer;
 
-use App\Exceptions\Accurate\AccurateException;
 use App\Exceptions\Payment\MidtransException;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\OrderResource;
 use App\Models\LocalOrder;
 use App\Models\ProductDisplay;
 use App\Services\Accurate\AccurateClient;
+use App\Services\Accurate\AccurateItemMapper;
 use App\Services\Payment\MidtransClient;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -70,11 +70,15 @@ class OrderController extends Controller
         // jangan menahan koneksi/transaksi DB sambil menunggunya.
         $lineItems = [];
         foreach ($requested as $productId => $quantity) {
-            $item = $products[$productId]->item;
+            $productDisplay = $products[$productId];
+            $item = $productDisplay->item;
 
             try {
                 $detail = $this->accurateClient->request('GET', 'item/detail.do', ['id' => $item->accurate_id]);
-            } catch (AccurateException $e) {
+            } catch (\Throwable $e) {
+                // Deliberately broad, not just AccurateException — a network
+                // timeout throws Illuminate\Http\Client\ConnectionException,
+                // which isn't a subclass and must not turn into a raw 500.
                 Log::error('checkout.stock_check_failed', ['item_id' => $item->id, 'error' => $e->getMessage()]);
 
                 return response()->json([
@@ -92,8 +96,18 @@ class OrderController extends Controller
                 ], 422);
             }
 
-            // Harga SELALU dari synced_items — tidak pernah percaya harga dari client.
-            $lineItems[] = ['item' => $item, 'quantity' => $quantity, 'unit_price' => $item->unit_price];
+            // Harga SELALU dihitung server-side — tidak pernah percaya harga dari
+            // client. Urutan preferensi: price_override hasil kurasi (harus sama
+            // dengan yang tampil di katalog), lalu retail price live dari
+            // detail.do yang baru saja dipanggil di atas (Accurate `unitPrice`
+            // di synced_items sering 0/salah — lihat AccurateItemMapper::resolveRetailPrice()),
+            // baru fallback ke unit_price mentah supaya checkout tidak pernah gagal
+            // total karena harga tidak ditemukan.
+            $price = $productDisplay->price_override
+                ?? AccurateItemMapper::resolveRetailPrice($detail['d'] ?? [])
+                ?? (float) $item->unit_price;
+
+            $lineItems[] = ['item' => $item, 'quantity' => $quantity, 'unit_price' => $price];
         }
 
         $order = DB::transaction(function () use ($customer, $lineItems, $validated) {

@@ -38,8 +38,8 @@ class ProductController extends Controller
                     ->orWhereHas('item', fn ($q) => $q->where('name', 'ilike', "%{$term}%")
                         ->orWhereRaw('? <% name', [$term]));
             }))
-            ->when($validated['min_price'] ?? null, fn ($q, $v) => $q->whereHas('item', fn ($q) => $q->where('unit_price', '>=', $v)))
-            ->when($validated['max_price'] ?? null, fn ($q, $v) => $q->whereHas('item', fn ($q) => $q->where('unit_price', '<=', $v)))
+            ->when($validated['min_price'] ?? null, fn ($q, $v) => self::wherePrice($q, '>=', $v))
+            ->when($validated['max_price'] ?? null, fn ($q, $v) => self::wherePrice($q, '<=', $v))
             ->orderBy('sort_order')
             ->paginate($validated['per_page'] ?? 20);
 
@@ -71,6 +71,23 @@ class ProductController extends Controller
             ->get();
 
         return ProductResource::collection($related);
+    }
+
+    /**
+     * Filter by `effective_price` (price_override, falling back to the raw
+     * synced unit_price) rather than the raw column alone — otherwise
+     * min/max price filtering would disagree with the price ProductResource
+     * actually displays for curated products.
+     */
+    protected static function wherePrice($query, string $operator, float $value)
+    {
+        return $query->where(function ($q) use ($operator, $value) {
+            $q->where(function ($q) use ($operator, $value) {
+                $q->whereNotNull('price_override')->where('price_override', $operator, $value);
+            })->orWhere(function ($q) use ($operator, $value) {
+                $q->whereNull('price_override')->whereHas('item', fn ($q) => $q->where('unit_price', $operator, $value));
+            });
+        });
     }
 
     public function categories()

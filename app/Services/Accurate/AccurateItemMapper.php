@@ -45,4 +45,32 @@ class AccurateItemMapper
 
         return null;
     }
+
+    /**
+     * Resolve the retail-facing price from an item/detail.do payload.
+     *
+     * item/list.do's `unitPrice` (what synced_items.unit_price mirrors) is
+     * often 0 or a wholesale/B2B tier price — this store prices per
+     * "price category" instead (detailSellingPrice, detail.do-only). The
+     * category flagged `defaultCategory: true` (named "USER" in this
+     * company's Accurate setup) is Accurate's own designation for the
+     * general/retail price, so that's what a public storefront should show.
+     * Falls back to the plain `unitPrice` field if no default-category price
+     * (or no positive price at all) is found, rather than surfacing null.
+     */
+    public static function resolveRetailPrice(array $detail): ?float
+    {
+        foreach ($detail['detailSellingPrice'] ?? [] as $row) {
+            $isDefault = (bool) ($row['priceCategory']['defaultCategory'] ?? false);
+            $price = (float) ($row['price'] ?? 0);
+
+            if ($isDefault && $price > 0) {
+                return $price;
+            }
+        }
+
+        $fallback = (float) ($detail['unitPrice'] ?? 0);
+
+        return $fallback > 0 ? $fallback : null;
+    }
 }

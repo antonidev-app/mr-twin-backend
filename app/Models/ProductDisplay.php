@@ -17,6 +17,7 @@ class ProductDisplay extends Model
             'is_published' => 'boolean',
             'images' => 'array',
             'sort_order' => 'integer',
+            'price_override' => 'decimal:2',
         ];
     }
 
@@ -29,6 +30,13 @@ class ProductDisplay extends Model
     {
         return Attribute::make(
             get: fn () => $this->display_name ?? $this->item?->name,
+        );
+    }
+
+    protected function effectivePrice(): Attribute
+    {
+        return Attribute::make(
+            get: fn () => $this->price_override ?? $this->item?->unit_price,
         );
     }
 }
