@@ -18,6 +18,7 @@ class Customer extends Authenticatable
         'email',
         'phone',
         'password',
+        'price_category_id',
     ];
 
     protected $hidden = [
@@ -35,5 +36,10 @@ class Customer extends Authenticatable
     public function orders()
     {
         return $this->hasMany(LocalOrder::class);
+    }
+
+    public function priceCategory()
+    {
+        return $this->belongsTo(SyncedPriceCategory::class, 'price_category_id');
     }
 }

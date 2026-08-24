@@ -73,4 +73,35 @@ class AccurateItemMapper
 
         return $fallback > 0 ? $fallback : null;
     }
+
+    /**
+     * Every priced tier from an item/detail.do payload's detailSellingPrice
+     * (unlike resolveRetailPrice(), which only picks the default-category
+     * row) — one row per Accurate price category this store has configured
+     * a positive price for.
+     *
+     * @return array<int, array{accurate_id: int, name: ?string, is_default: bool, price: float}>
+     */
+    public static function toTierPriceRows(array $detail): array
+    {
+        $rows = [];
+
+        foreach ($detail['detailSellingPrice'] ?? [] as $row) {
+            $category = $row['priceCategory'] ?? null;
+            $price = (float) ($row['price'] ?? 0);
+
+            if (! $category || ! isset($category['id']) || $price <= 0) {
+                continue;
+            }
+
+            $rows[] = [
+                'accurate_id' => $category['id'],
+                'name' => $category['name'] ?? null,
+                'is_default' => (bool) ($category['defaultCategory'] ?? false),
+                'price' => $price,
+            ];
+        }
+
+        return $rows;
+    }
 }

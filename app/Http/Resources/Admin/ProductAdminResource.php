@@ -28,6 +28,10 @@ class ProductAdminResource extends JsonResource
                 'brand' => $this->productDisplay->brand,
                 'sort_order' => $this->productDisplay->sort_order,
             ] : null),
+            'tier_prices' => $this->whenLoaded('tierPrices', fn () => $this->tierPrices->map(fn ($tierPrice) => [
+                'price_category' => $tierPrice->priceCategory?->name,
+                'price' => (float) $tierPrice->price,
+            ])),
         ];
     }
 }

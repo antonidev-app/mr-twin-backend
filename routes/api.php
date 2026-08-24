@@ -3,7 +3,9 @@
 use App\Http\Controllers\Accurate\AccurateConnectionController;
 use App\Http\Controllers\Admin\AuthController as AdminAuthController;
 use App\Http\Controllers\Admin\BannerController as AdminBannerController;
+use App\Http\Controllers\Admin\CustomerController as AdminCustomerController;
 use App\Http\Controllers\Admin\OrderController as AdminOrderController;
+use App\Http\Controllers\Admin\PriceCategoryController as AdminPriceCategoryController;
 use App\Http\Controllers\Admin\ProductController as AdminProductController;
 use App\Http\Controllers\Admin\SyncController as AdminSyncController;
 use App\Http\Controllers\Auth\CustomerAuthController;
@@ -13,8 +15,10 @@ use App\Http\Controllers\Customer\OrderController;
 use App\Http\Controllers\Webhooks\MidtransWebhookController;
 use Illuminate\Support\Facades\Route;
 
-// Public catalog — read-only, no auth.
-Route::prefix('catalog')->group(function () {
+// Public catalog — read-only, no auth required. Wrapped in optional.customer
+// (not customer/auth:sanctum) so a logged-in customer's Bearer token still
+// resolves $request->user() for tier pricing, without blocking guests.
+Route::prefix('catalog')->middleware('optional.customer')->group(function () {
     Route::get('products', [ProductController::class, 'index']);
     Route::get('products/{product}', [ProductController::class, 'show']);
     Route::get('products/{product}/related', [ProductController::class, 'related']);
@@ -63,8 +67,16 @@ Route::prefix('admin')->group(function () {
         Route::prefix('sync')->group(function () {
             Route::post('items', [AdminSyncController::class, 'syncItems']);
             Route::post('categories', [AdminSyncController::class, 'syncCategories']);
+            Route::post('price-categories', [AdminSyncController::class, 'syncPriceCategories']);
             Route::get('logs', [AdminSyncController::class, 'logs']);
             Route::get('status', [AdminSyncController::class, 'status']);
+        });
+
+        Route::get('price-categories', [AdminPriceCategoryController::class, 'index']);
+
+        Route::prefix('customers')->group(function () {
+            Route::get('/', [AdminCustomerController::class, 'index']);
+            Route::put('{customer}', [AdminCustomerController::class, 'update']);
         });
 
         Route::prefix('products')->group(function () {

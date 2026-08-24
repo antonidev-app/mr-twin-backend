@@ -23,7 +23,7 @@ class ProductController extends Controller
         ]);
 
         $products = ProductDisplay::query()
-            ->with('item')
+            ->with('item.tierPrices')
             ->where('is_published', true)
             ->when($validated['display_category'] ?? null, fn ($q, $v) => $q->where('display_category', $v))
             ->when($validated['brand'] ?? null, fn ($q, $v) => $q->where('brand', $v))
@@ -50,7 +50,7 @@ class ProductController extends Controller
     {
         abort_unless($product->is_published, 404);
 
-        return new ProductResource($product->load('item'));
+        return new ProductResource($product->load('item.tierPrices'));
     }
 
     public function related(ProductDisplay $product)
@@ -62,7 +62,7 @@ class ProductController extends Controller
         }
 
         $related = ProductDisplay::query()
-            ->with('item')
+            ->with('item.tierPrices')
             ->where('is_published', true)
             ->where('display_category', $product->display_category)
             ->where('id', '!=', $product->id)

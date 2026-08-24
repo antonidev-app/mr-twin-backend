@@ -3,6 +3,8 @@
 namespace App\Console\Commands;
 
 use App\Models\ProductDisplay;
+use App\Models\SyncedItemPrice;
+use App\Models\SyncedPriceCategory;
 use App\Services\Accurate\AccurateClient;
 use App\Services\Accurate\AccurateItemMapper;
 use Illuminate\Console\Command;
@@ -54,6 +56,8 @@ class RefreshProductPrices extends Command
                 $detail = $client->request('GET', 'item/detail.do', ['id' => $product->item->accurate_id]);
                 $price = AccurateItemMapper::resolveRetailPrice($detail['d'] ?? []);
 
+                $this->storeTierPrices($product->item_id, $detail['d'] ?? []);
+
                 if ($price === null) {
                     $unchanged++;
                 } elseif ((float) $product->price_override === $price) {
@@ -93,5 +97,25 @@ class RefreshProductPrices extends Command
         $this->info($summary);
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Persist every priced tier from this item/detail.do payload — reuses
+     * the request already made for resolveRetailPrice() above rather than
+     * calling Accurate again just for tier prices.
+     */
+    protected function storeTierPrices(int $itemId, array $detail): void
+    {
+        foreach (AccurateItemMapper::toTierPriceRows($detail) as $row) {
+            $category = SyncedPriceCategory::query()->updateOrCreate(
+                ['accurate_id' => $row['accurate_id']],
+                ['name' => $row['name'], 'is_default' => $row['is_default']],
+            );
+
+            SyncedItemPrice::query()->updateOrCreate(
+                ['item_id' => $itemId, 'price_category_id' => $category->id],
+                ['price' => $row['price']],
+            );
+        }
     }
 }

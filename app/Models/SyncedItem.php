@@ -23,4 +23,9 @@ class SyncedItem extends Model
     {
         return $this->hasOne(ProductDisplay::class, 'item_id');
     }
+
+    public function tierPrices()
+    {
+        return $this->hasMany(SyncedItemPrice::class, 'item_id');
+    }
 }

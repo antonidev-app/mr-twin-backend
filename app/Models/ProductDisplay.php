@@ -39,4 +39,24 @@ class ProductDisplay extends Model
             get: fn () => $this->price_override ?? $this->item?->unit_price,
         );
     }
+
+    /**
+     * Tier-aware price: a customer with a price_category_id sees that tier's
+     * synced_item_prices row (if Accurate has one) instead of the general
+     * effective_price. No tier, no matching row, or price <= 0 all fall back
+     * to effective_price — same as guests get today.
+     */
+    public function priceFor(?Customer $customer): ?float
+    {
+        if ($customer?->price_category_id) {
+            $tierPrice = $this->item?->tierPrices
+                ->firstWhere('price_category_id', $customer->price_category_id);
+
+            if ($tierPrice && (float) $tierPrice->price > 0) {
+                return (float) $tierPrice->price;
+            }
+        }
+
+        return $this->effective_price;
+    }
 }

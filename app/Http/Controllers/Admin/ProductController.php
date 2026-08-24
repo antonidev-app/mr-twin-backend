@@ -52,7 +52,7 @@ class ProductController extends Controller
 
     public function show(SyncedItem $item)
     {
-        return new ProductAdminResource($item->load('productDisplay'));
+        return new ProductAdminResource($item->load('productDisplay', 'tierPrices.priceCategory'));
     }
 
     public function update(Request $request, SyncedItem $item)
