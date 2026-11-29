@@ -3,12 +3,16 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Exceptions\Ai\AiEnrichmentException;
+use App\Exceptions\Images\ImageFetchException;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\Admin\ProductAdminResource;
 use App\Models\ProductDisplay;
 use App\Models\SyncedItem;
 use App\Services\Ai\OpenAiClient;
+use App\Services\Images\ImageSuggester;
+use App\Services\Images\SafeFetcher;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
@@ -86,16 +90,74 @@ class ProductController extends Controller
     {
         $request->validate(['image' => ['required', 'image', 'max:4096']]);
 
-        $product = ProductDisplay::query()->firstOrCreate(['item_id' => $item->id]);
-
         $path = $request->file('image')->store("products/{$item->id}", 'public');
-        $url = Storage::disk('public')->url($path);
+
+        $this->appendImage($item, Storage::disk('public')->url($path));
+
+        return new ProductAdminResource($item->fresh('productDisplay'));
+    }
+
+    /**
+     * AI-assisted image search: the model proposes product pages on trusted
+     * sites and every candidate is verified server-side before it's returned,
+     * so the admin only ever sees links that really serve an image.
+     */
+    public function suggestImages(SyncedItem $item, ImageSuggester $suggester)
+    {
+        // Model call + up to six verified downloads can exceed PHP's default.
+        set_time_limit(150);
+
+        try {
+            $suggestions = $suggester->suggest($item);
+        } catch (AiEnrichmentException $e) {
+            return response()->json(['message' => $e->getMessage()], 502);
+        }
+
+        return response()->json(['data' => $suggestions]);
+    }
+
+    /**
+     * Download a remote image (an AI suggestion or a pasted link) and store it
+     * on our own disk — we never keep the third-party URL, so the storefront
+     * can't break when the source site changes or blocks hotlinking.
+     */
+    public function importImage(Request $request, SyncedItem $item, SafeFetcher $fetcher)
+    {
+        $validated = $request->validate([
+            'url' => ['required', 'url:http,https', 'max:2048'],
+            'source_url' => ['nullable', 'url:http,https', 'max:2048'],
+        ]);
+
+        try {
+            $image = $fetcher->fetchImage($validated['url']);
+        } catch (ImageFetchException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        $path = "products/{$item->id}/".Str::uuid().".{$image->extension}";
+        Storage::disk('public')->put($path, $image->body);
+
+        $this->appendImage($item, Storage::disk('public')->url($path));
+
+        // Provenance for audit: where the stored file originally came from.
+        Log::info('product.image.imported', [
+            'item_id' => $item->id,
+            'user_id' => $request->user()?->id,
+            'image_url' => $validated['url'],
+            'source_url' => $validated['source_url'] ?? null,
+            'stored_path' => $path,
+        ]);
+
+        return new ProductAdminResource($item->fresh('productDisplay'));
+    }
+
+    protected function appendImage(SyncedItem $item, string $url): void
+    {
+        $product = ProductDisplay::query()->firstOrCreate(['item_id' => $item->id]);
 
         $images = $product->images ?? [];
         $images[] = $url;
         $product->update(['images' => $images]);
-
-        return new ProductAdminResource($item->fresh('productDisplay'));
     }
 
     public function deleteImage(Request $request, SyncedItem $item)

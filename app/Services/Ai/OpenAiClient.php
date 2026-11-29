@@ -14,6 +14,17 @@ class OpenAiClient
      * Kept in sync with the storefront categories listed in PLANNING.md §4 —
      * constrains the model instead of letting it invent new categories.
      */
+    /**
+     * Shared by the description and image prompts: Mr. Twin sells in Indonesia,
+     * so local sources describe the exact variant/packaging/warranty on sale here.
+     */
+    protected const LOCAL_SOURCES_RULE = 'Prioritaskan sumber LOKAL Indonesia: situs resmi brand untuk Indonesia '
+        .'(domain .id/.co.id atau halaman /id), distributor resmi di Indonesia, dan toko resmi di '
+        .'marketplace Indonesia (Tokopedia, Shopee Mall, Blibli, Bhinneka). Spesifikasi, varian, kemasan, '
+        .'dan garansi produk bisa berbeda antar negara, jadi sumber Indonesia lebih relevan. Pakai situs '
+        .'global brand hanya jika sumber Indonesia tidak ada atau kurang detail; jangan memakai toko '
+        .'pasar luar negeri (mis. .co.uk, .com.au) sebagai sumber.';
+
     protected const CATEGORIES = [
         'Laptop & Komputer',
         'Printer & Scanner',
@@ -33,19 +44,82 @@ class OpenAiClient
             ? SyncedCategory::find($item->category_id)?->name
             : null;
 
-        $response = Http::timeout(45)
+        $json = $this->send([
+            'model' => $this->model,
+            'instructions' => $this->instructions(),
+            'input' => $this->prompt($item, $categoryName),
+            'tools' => [$this->webSearchTool()],
+            'text' => ['format' => $this->responseFormat()],
+            // Descriptions can now include a spec list on top of reasoning +
+            // web search tokens — leave enough headroom to avoid the JSON
+            // output getting cut off mid-structure.
+            'max_output_tokens' => 4096,
+        ], $item);
+
+        $draft = $this->extractDraft($json);
+
+        if ($draft === null) {
+            Log::error('openai.enrichment.invalid_response', ['item_id' => $item->id, 'response' => $json]);
+            throw new AiEnrichmentException('OpenAI returned an unparsable response');
+        }
+
+        return $draft;
+    }
+
+    /**
+     * Ask the model (with web search) for product pages that show this exact
+     * item on trusted sources. The URLs are only *candidates*: the caller must
+     * verify each one actually serves an image before showing it to anyone.
+     *
+     * @return list<array{page_url: string, image_url: ?string, title: string}>
+     */
+    public function findImageCandidates(SyncedItem $item): array
+    {
+        $categoryName = $item->category_id
+            ? SyncedCategory::find($item->category_id)?->name
+            : null;
+
+        $json = $this->send([
+            'model' => $this->model,
+            'instructions' => $this->imageInstructions(),
+            'input' => $this->prompt($item, $categoryName),
+            'tools' => [$this->webSearchTool()],
+            'text' => ['format' => $this->imageResponseFormat()],
+            'max_output_tokens' => 3072,
+        ], $item);
+
+        $decoded = $this->extractDraft($json);
+
+        if ($decoded === null || ! is_array($decoded['candidates'] ?? null)) {
+            Log::error('openai.images.invalid_response', ['item_id' => $item->id, 'response' => $json]);
+            throw new AiEnrichmentException('OpenAI returned an unparsable response');
+        }
+
+        $candidates = [];
+        foreach ($decoded['candidates'] as $candidate) {
+            if (! is_array($candidate) || ! is_string($candidate['page_url'] ?? null)) {
+                continue;
+            }
+
+            $candidates[] = [
+                'page_url' => $candidate['page_url'],
+                'image_url' => is_string($candidate['image_url'] ?? null) ? $candidate['image_url'] : null,
+                'title' => is_string($candidate['title'] ?? null) ? $candidate['title'] : '',
+            ];
+        }
+
+        return $candidates;
+    }
+
+    /**
+     * POST to the Responses API and return the decoded body, translating every
+     * failure mode into an AiEnrichmentException.
+     */
+    protected function send(array $payload, SyncedItem $item): array
+    {
+        $response = Http::timeout(60)
             ->withToken($this->apiKey)
-            ->post('https://api.openai.com/v1/responses', [
-                'model' => $this->model,
-                'instructions' => $this->instructions(),
-                'input' => $this->prompt($item, $categoryName),
-                'tools' => [['type' => 'web_search']],
-                'text' => ['format' => $this->responseFormat()],
-                // Descriptions can now include a spec list on top of reasoning +
-                // web search tokens — leave enough headroom to avoid the JSON
-                // output getting cut off mid-structure.
-                'max_output_tokens' => 4096,
-            ]);
+            ->post('https://api.openai.com/v1/responses', $payload);
 
         $json = $response->json() ?? [];
 
@@ -63,14 +137,82 @@ class OpenAiClient
             throw new AiEnrichmentException("OpenAI request failed with status {$response->status()}");
         }
 
-        $draft = $this->extractDraft($json);
+        return $json;
+    }
 
-        if ($draft === null) {
-            Log::error('openai.enrichment.invalid_response', ['item_id' => $item->id, 'response' => $json]);
-            throw new AiEnrichmentException('OpenAI returned an unparsable response');
-        }
+    /**
+     * Bias web search results toward Indonesia.
+     */
+    protected function webSearchTool(): array
+    {
+        return [
+            'type' => 'web_search',
+            'user_location' => ['type' => 'approximate', 'country' => 'ID', 'timezone' => 'Asia/Jakarta'],
+        ];
+    }
 
-        return $draft;
+    protected function imageInstructions(): string
+    {
+        return 'Kamu membantu tim katalog Mr. Twin (reseller IT di Indonesia) mencari foto produk. '
+            .'Kamu akan diberi data mentah satu produk dari ERP (Accurate). Gunakan web search untuk '
+            .'menemukan halaman produk yang SAMA PERSIS (model, seri, dan varian yang sama) di sumber '
+            .'tepercaya, dengan urutan prioritas:'
+            ."\n"
+            .'1. Situs resmi brand untuk Indonesia (mis. domain .id/.co.id atau halaman /id milik brand) '
+            .'dan distributor resmi brand tersebut di Indonesia.'
+            ."\n"
+            .'2. Toko resmi (official store/mall) di marketplace Indonesia: Tokopedia, Shopee Mall, '
+            .'Blibli, Bhinneka, dan sejenisnya.'
+            ."\n"
+            .'3. Situs resmi global brand — hanya jika sumber Indonesia tidak ada atau tidak punya foto produk.'
+            ."\n\n"
+            .'Toko pasar luar negeri (mis. .co.uk, .com.au, .de, reseller Eropa/Amerika) JANGAN dipakai: '
+            .'tipe, varian, dan kemasan produk bisa berbeda dari yang dijual di Indonesia, dan foto toko '
+            .'asing sering ber-watermark atau berlogo toko.'
+            ."\n\n"
+            .'Hindari juga: blog, forum, situs agregator atau pencarian gambar, stock photo, situs dengan '
+            .'watermark, dan produk yang hanya mirip tetapi beda model.'
+            ."\n\n"
+            .'Kembalikan maksimal 6 kandidat, paling tepercaya lebih dulu. Aturan field:'
+            ."\n"
+            .'- `page_url`: WAJIB URL halaman yang benar-benar kamu temukan lewat web search. Jangan '
+            .'mengarang, menebak, atau menyusun URL sendiri.'
+            ."\n"
+            .'- `image_url`: isi HANYA jika kamu melihat URL file gambar produk secara langsung di sumber '
+            .'itu; kalau tidak yakin isi null (sistem akan mengambil gambar utama dari halamannya).'
+            ."\n"
+            .'- `title`: judul singkat halaman/produk tersebut.'
+            ."\n"
+            .'Kalau tidak menemukan sumber yang memadai, kembalikan daftar kosong — jangan memaksakan.';
+    }
+
+    protected function imageResponseFormat(): array
+    {
+        return [
+            'type' => 'json_schema',
+            'name' => 'product_image_candidates',
+            'strict' => true,
+            'schema' => [
+                'type' => 'object',
+                'properties' => [
+                    'candidates' => [
+                        'type' => 'array',
+                        'items' => [
+                            'type' => 'object',
+                            'properties' => [
+                                'page_url' => ['type' => 'string'],
+                                'image_url' => ['type' => ['string', 'null']],
+                                'title' => ['type' => 'string'],
+                            ],
+                            'required' => ['page_url', 'image_url', 'title'],
+                            'additionalProperties' => false,
+                        ],
+                    ],
+                ],
+                'required' => ['candidates'],
+                'additionalProperties' => false,
+            ],
+        ];
     }
 
     protected function instructions(): string
@@ -79,6 +221,8 @@ class OpenAiClient
             .'Kamu akan diberi data mentah satu produk dari ERP (Accurate). Riset produk ini di internet '
             .'(cari berdasarkan nama/SKU/brand) untuk memastikan nama dan spesifikasinya akurat, lalu susun '
             .'draft tampilan produk untuk katalog.'
+            ."\n\n"
+            .self::LOCAL_SOURCES_RULE
             ."\n\n"
             .'Aturan untuk field `description` (Bahasa Indonesia):'
             ."\n"

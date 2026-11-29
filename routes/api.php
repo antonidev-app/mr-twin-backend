@@ -85,6 +85,11 @@ Route::prefix('admin')->group(function () {
             Route::put('{item}', [AdminProductController::class, 'update']);
             Route::post('{item}/ai-draft', [AdminProductController::class, 'aiDraft']);
             Route::post('{item}/images', [AdminProductController::class, 'uploadImage']);
+            // Each suggestion call costs an OpenAI web-search run, so it's throttled harder.
+            Route::post('{item}/image-suggestions', [AdminProductController::class, 'suggestImages'])
+                ->middleware('throttle:6,1');
+            Route::post('{item}/images/import', [AdminProductController::class, 'importImage'])
+                ->middleware('throttle:30,1');
             Route::delete('{item}/images', [AdminProductController::class, 'deleteImage']);
         });
 
