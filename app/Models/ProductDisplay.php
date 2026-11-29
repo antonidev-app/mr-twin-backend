@@ -57,6 +57,15 @@ class ProductDisplay extends Model
             }
         }
 
-        return $this->effective_price;
+        // Guests (and customers without a tier) get the default price category
+        // ("USER"): the curated override first, then the synced default tier row.
+        if ($this->price_override !== null) {
+            return (float) $this->price_override;
+        }
+
+        $defaultTier = $this->item?->tierPrices
+            ->first(fn ($tierPrice) => $tierPrice->priceCategory?->is_default && (float) $tierPrice->price > 0);
+
+        return $defaultTier ? (float) $defaultTier->price : $this->effective_price;
     }
 }

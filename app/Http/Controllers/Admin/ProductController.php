@@ -8,6 +8,9 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\Admin\ProductAdminResource;
 use App\Models\ProductDisplay;
 use App\Models\SyncedItem;
+use App\Services\Accurate\AccurateClient;
+use App\Services\Accurate\AccurateItemMapper;
+use App\Services\Accurate\TierPriceSyncer;
 use App\Services\Ai\OpenAiClient;
 use App\Services\Images\ImageSuggester;
 use App\Services\Images\SafeFetcher;
@@ -25,11 +28,12 @@ class ProductController extends Controller
             'is_published' => ['nullable', 'boolean'],
             'suspended' => ['nullable', 'boolean'],
             'item_type' => ['nullable', 'string'],
+            'category' => ['nullable', 'string', 'max:255'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
 
         $items = SyncedItem::query()
-            ->with('productDisplay')
+            ->with('productDisplay', 'category', 'tierPrices.priceCategory')
             ->when($request->filled('q'), function ($query) use ($request) {
                 $term = $request->string('q');
                 $query->where(function ($query) use ($term) {
@@ -48,15 +52,46 @@ class ProductController extends Controller
             })
             ->when($request->has('suspended'), fn ($query) => $query->where('suspended', $request->boolean('suspended')))
             ->when($request->filled('item_type'), fn ($query) => $query->where('item_type', $request->string('item_type')))
+            ->when($request->filled('category'), function ($query) use ($request) {
+                $name = mb_strtolower(trim($request->string('category')));
+                // Include every descendant: items usually sit in leaf categories
+                // (e.g. CCTV > KAMERA CCTV + DVR > CCTV HIKVISION), so filtering by a
+                // parent category must match its whole subtree.
+                $query->whereRaw(
+                    'category_id in (
+                        with recursive tree(accurate_id) as (
+                            select accurate_id from synced_categories where lower(name) = ?
+                            union
+                            select c.accurate_id from synced_categories c
+                            join tree t on c.parent_id = t.accurate_id
+                        )
+                        select accurate_id from tree
+                    )',
+                    [$name],
+                );
+            })
             ->orderBy('name')
             ->paginate($request->integer('per_page', 20));
 
         return ProductAdminResource::collection($items);
     }
 
-    public function show(SyncedItem $item)
+    public function show(SyncedItem $item, AccurateClient $client, TierPriceSyncer $tierPrices)
     {
-        return new ProductAdminResource($item->load('productDisplay', 'tierPrices.priceCategory'));
+        $item->load('tierPrices');
+
+        // Tier prices only exist in Accurate's item/detail.do, never in the list
+        // sync. Fetch them once on first view (a read-only GET) and cache locally.
+        if ($item->tierPrices->isEmpty()) {
+            try {
+                $detail = $client->request('GET', 'item/detail.do', ['id' => $item->accurate_id]);
+                $tierPrices->store($item->id, $detail['d'] ?? []);
+            } catch (\Throwable $e) {
+                Log::warning('admin.product_tier_prices_failed', ['item_id' => $item->id, 'error' => $e->getMessage()]);
+            }
+        }
+
+        return new ProductAdminResource($item->load('productDisplay', 'category', 'tierPrices.priceCategory'));
     }
 
     public function update(Request $request, SyncedItem $item)
@@ -77,6 +112,10 @@ class ProductController extends Controller
 
     public function aiDraft(SyncedItem $item, OpenAiClient $client)
     {
+        // The OpenAI call allows up to 60s, which would trip PHP's 30s default
+        // and kill the (single-threaded) dev server mid-request.
+        set_time_limit(90);
+
         try {
             $draft = $client->draftProduct($item);
         } catch (AiEnrichmentException $e) {

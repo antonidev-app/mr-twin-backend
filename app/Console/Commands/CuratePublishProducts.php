@@ -7,6 +7,7 @@ use App\Models\SyncedCategory;
 use App\Models\SyncedItem;
 use App\Services\Accurate\AccurateClient;
 use App\Services\Accurate\AccurateItemMapper;
+use App\Services\Accurate\TierPriceSyncer;
 use App\Services\Ai\OpenAiClient;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Log;
@@ -97,6 +98,10 @@ class CuratePublishProducts extends Command
             try {
                 $detail = $accurateClient->request('GET', 'item/detail.do', ['id' => $item->accurate_id]);
                 $price = AccurateItemMapper::resolveRetailPrice($detail['d'] ?? []);
+
+                // Keep every price tier locally too, so the storefront can show
+                // each customer the price for their own price category.
+                app(TierPriceSyncer::class)->store($item->id, $detail['d'] ?? []);
 
                 if ($price !== null) {
                     $attributes['price_override'] = $price;

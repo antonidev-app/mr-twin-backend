@@ -24,6 +24,15 @@ class SyncedItem extends Model
         return $this->hasOne(ProductDisplay::class, 'item_id');
     }
 
+    /**
+     * synced_items.category_id holds Accurate's category id, i.e.
+     * synced_categories.accurate_id (not its primary key).
+     */
+    public function category()
+    {
+        return $this->belongsTo(SyncedCategory::class, 'category_id', 'accurate_id');
+    }
+
     public function tierPrices()
     {
         return $this->hasMany(SyncedItemPrice::class, 'item_id');

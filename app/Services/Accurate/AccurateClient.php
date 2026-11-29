@@ -7,6 +7,8 @@ use App\Exceptions\Accurate\AccurateNotConnectedException;
 use App\Exceptions\Accurate\AccurateOAuthException;
 use App\Models\AccurateConnection;
 use Generator;
+use Illuminate\Http\Client\Pool;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -66,7 +68,7 @@ class AccurateClient
     {
         $connection = $this->ensureFreshToken();
 
-        $response = Http::withHeaders($this->bearerHeaders($connection))
+        $response = Http::connectTimeout(5)->timeout(15)->withHeaders($this->bearerHeaders($connection))
             ->get("{$this->accountBaseUrl}/api/db-list.do");
 
         $json = $response->json() ?? [];
@@ -134,6 +136,42 @@ class AccurateClient
         return $json;
     }
 
+    /**
+     * Several GET requests against one endpoint, sent concurrently (read-only).
+     * Returns the decoded `d` payload per key, or null where that request failed
+     * — one slow or failing item never aborts the batch.
+     *
+     * @param  array<int|string, array<string, mixed>>  $queries  keyed query params
+     * @return array<int|string, array|null>
+     */
+    public function getMany(string $endpoint, array $queries): array
+    {
+        $connection = $this->ensureSession();
+        $url = rtrim((string) $connection->session_host, '/')."/accurate/api/{$endpoint}";
+
+        $responses = Http::pool(function (Pool $pool) use ($queries, $url, $connection) {
+            foreach ($queries as $key => $query) {
+                $pool->as((string) $key)
+                    ->connectTimeout(5)->timeout(60)->asForm()
+                    ->withHeaders([
+                        'Accept' => 'application/json',
+                        'Authorization' => 'Bearer '.$connection->access_token,
+                        'X-Session-ID' => $connection->session_id,
+                    ])
+                    ->get($url, $query);
+            }
+        });
+
+        $results = [];
+        foreach ($queries as $key => $_) {
+            $response = $responses[(string) $key] ?? null;
+            $json = $response instanceof Response ? $response->json() : null;
+            $results[$key] = ($json['s'] ?? false) === true ? ($json['d'] ?? null) : null;
+        }
+
+        return $results;
+    }
+
     public function paginate(string $endpoint, array $fields, array $filters = [], int $pageSize = 100): Generator
     {
         $page = 1;
@@ -185,7 +223,7 @@ class AccurateClient
 
     protected function postToken(array $body, string $logEvent, ?AccurateConnection $connectionForError = null): array
     {
-        $response = Http::asForm()->withHeaders([
+        $response = Http::connectTimeout(5)->timeout(15)->asForm()->withHeaders([
             'Accept' => 'application/json',
             'Authorization' => 'Basic '.base64_encode("{$this->clientId}:{$this->clientSecret}"),
         ])->post("{$this->accountBaseUrl}/oauth/token", $body);
@@ -214,7 +252,7 @@ class AccurateClient
 
     protected function openSession(AccurateConnection $connection): void
     {
-        $response = Http::withHeaders($this->bearerHeaders($connection))
+        $response = Http::connectTimeout(5)->timeout(15)->withHeaders($this->bearerHeaders($connection))
             ->get("{$this->accountBaseUrl}/api/open-db.do", ['id' => $connection->id_db]);
 
         $json = $response->json() ?? [];
@@ -235,7 +273,7 @@ class AccurateClient
     {
         $url = rtrim((string) $connection->session_host, '/')."/accurate/api/{$endpoint}";
 
-        $request = Http::asForm()->withHeaders([
+        $request = Http::connectTimeout(5)->timeout(15)->asForm()->withHeaders([
             'Accept' => 'application/json',
             'Authorization' => 'Bearer '.$connection->access_token,
             'X-Session-ID' => $connection->session_id,

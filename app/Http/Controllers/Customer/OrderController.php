@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\OrderResource;
 use App\Models\LocalOrder;
 use App\Models\ProductDisplay;
+use App\Models\SyncedPriceCategory;
 use App\Services\Accurate\AccurateClient;
 use App\Services\Accurate\AccurateItemMapper;
 use App\Services\Payment\MidtransClient;
@@ -103,7 +104,10 @@ class OrderController extends Controller
             // di synced_items sering 0/salah — lihat AccurateItemMapper::resolveRetailPrice()),
             // baru fallback ke unit_price mentah supaya checkout tidak pernah gagal
             // total karena harga tidak ditemukan.
-            $price = $productDisplay->price_override
+            // A customer assigned to a price category is charged that category's
+            // price — the same one the catalog shows them (ProductDisplay::priceFor).
+            $price = $this->customerTierPrice($customer, $detail['d'] ?? [])
+                ?? $productDisplay->price_override
                 ?? AccurateItemMapper::resolveRetailPrice($detail['d'] ?? [])
                 ?? (float) $item->unit_price;
 
@@ -184,5 +188,29 @@ class OrderController extends Controller
         } catch (MidtransException $e) {
             Log::error('checkout.payment_token_failed', ['order_id' => $order->id, 'error' => $e->getMessage()]);
         }
+    }
+
+    /**
+     * Price of this item in the customer's own price category, read from the
+     * live item/detail.do payload; null when the customer has no category or
+     * Accurate has no positive price for it (caller falls back to the default).
+     */
+    protected function customerTierPrice($customer, array $detail): ?float
+    {
+        if (! $customer->price_category_id) {
+            return null;
+        }
+
+        $accurateCategoryId = SyncedPriceCategory::query()
+            ->whereKey($customer->price_category_id)
+            ->value('accurate_id');
+
+        foreach (AccurateItemMapper::toTierPriceRows($detail) as $row) {
+            if ((int) $row['accurate_id'] === (int) $accurateCategoryId) {
+                return $row['price'];
+            }
+        }
+
+        return null;
     }
 }

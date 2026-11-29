@@ -1,6 +1,7 @@
 <?php
 
 use App\Jobs\SyncAccurateCategoriesJob;
+use App\Jobs\SyncAccurateItemPricesJob;
 use App\Jobs\SyncAccurateItemsJob;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
@@ -14,3 +15,7 @@ Artisan::command('inspire', function () {
 // reasonably fresh before the (much larger, slower) item sync runs.
 Schedule::job(new SyncAccurateCategoriesJob)->everyThirtyMinutes()->withoutOverlapping()->onOneServer();
 Schedule::job(new SyncAccurateItemsJob)->everyThirtyMinutes()->withoutOverlapping()->onOneServer();
+
+// Price tiers only exist in item/detail.do (one slow call per item), so they are
+// pulled in the background, most important items first, instead of on page view.
+Schedule::job(new SyncAccurateItemPricesJob)->everyThirtyMinutes()->withoutOverlapping()->onOneServer();

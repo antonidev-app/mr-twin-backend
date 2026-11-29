@@ -18,6 +18,7 @@ class ProductAdminResource extends JsonResource
             'stock' => (float) $this->stock,
             'item_type' => $this->item_type,
             'suspended' => $this->suspended,
+            'category' => $this->whenLoaded('category', fn () => $this->category?->name),
             'last_synced_at' => $this->last_synced_at?->toIso8601String(),
             'product_display' => $this->whenLoaded('productDisplay', fn () => $this->productDisplay ? [
                 'is_published' => $this->productDisplay->is_published,
@@ -30,6 +31,7 @@ class ProductAdminResource extends JsonResource
             ] : null),
             'tier_prices' => $this->whenLoaded('tierPrices', fn () => $this->tierPrices->map(fn ($tierPrice) => [
                 'price_category' => $tierPrice->priceCategory?->name,
+                'is_default' => (bool) $tierPrice->priceCategory?->is_default,
                 'price' => (float) $tierPrice->price,
             ])),
         ];

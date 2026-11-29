@@ -42,7 +42,7 @@ class OpenAiClient
     public function draftProduct(SyncedItem $item): array
     {
         $categoryName = $item->category_id
-            ? SyncedCategory::find($item->category_id)?->name
+            ? SyncedCategory::where('accurate_id', $item->category_id)->value('name')
             : null;
 
         $json = $this->send([
@@ -77,7 +77,7 @@ class OpenAiClient
     public function findImageCandidates(SyncedItem $item): array
     {
         $categoryName = $item->category_id
-            ? SyncedCategory::find($item->category_id)?->name
+            ? SyncedCategory::where('accurate_id', $item->category_id)->value('name')
             : null;
 
         $json = $this->send([
