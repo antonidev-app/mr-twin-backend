@@ -11,10 +11,6 @@ use Illuminate\Support\Facades\Log;
 class OpenAiClient
 {
     /**
-     * Kept in sync with the storefront categories listed in PLANNING.md §4 —
-     * constrains the model instead of letting it invent new categories.
-     */
-    /**
      * Shared by the description and image prompts: Mr. Twin sells in Indonesia,
      * so local sources describe the exact variant/packaging/warranty on sale here.
      */
@@ -25,6 +21,11 @@ class OpenAiClient
         .'global brand hanya jika sumber Indonesia tidak ada atau kurang detail; jangan memakai toko '
         .'pasar luar negeri (mis. .co.uk, .com.au) sebagai sumber.';
 
+    /**
+     * Fallback storefront categories, used only while synced_categories is empty.
+     * Normally the model is constrained to the synced Accurate category names
+     * (see storefrontCategories()).
+     */
     protected const CATEGORIES = [
         'Laptop & Komputer',
         'Printer & Scanner',
@@ -251,7 +252,15 @@ class OpenAiClient
             .'description — itu tugas field `sources` yang terpisah, bukan bagian dari copy yang dibaca '
             .'pembeli.'
             ."\n"
-            .'- Jangan mengarang spesifikasi yang sama sekali tidak berdasar dari hasil riset.';
+            .'- Jangan mengarang spesifikasi yang sama sekali tidak berdasar dari hasil riset.'
+            ."
+
+"
+            .'Untuk field `display_category`, pilih SATU nilai dari daftar yang tersedia yang paling '
+            .'menggambarkan JENIS produk (mis. laptop, printer, CCTV). Utamakan kategori jenis produk, '
+            .'bukan kategori yang hanya berupa nama merek, bonusan/promo, atau kategori internal '
+            .'(mis. "Umum", "USER", "PESANAN"), kecuali tidak ada kategori jenis yang cocok. Kategori '
+            .'Accurate pada data produk adalah petunjuk, bukan keharusan.';
     }
 
     protected function prompt(SyncedItem $item, ?string $categoryName): string
@@ -261,6 +270,25 @@ class OpenAiClient
             ."- SKU: {$item->sku}\n"
             ."- Tipe item: {$item->item_type}\n"
             .'- Kategori Accurate: '.($categoryName ?? '(tidak ada)');
+    }
+
+    /**
+     * Category names the model may pick for display_category: the synced Accurate
+     * item categories, so storefront categories match what the shop really sells.
+     *
+     * @return list<string>
+     */
+    protected function storefrontCategories(): array
+    {
+        $names = SyncedCategory::query()
+            ->whereNotNull('name')
+            ->orderBy('name')
+            ->pluck('name')
+            ->unique(fn ($n) => mb_strtolower($n))
+            ->values()
+            ->all();
+
+        return $names ?: self::CATEGORIES;
     }
 
     protected function responseFormat(): array
@@ -274,7 +302,7 @@ class OpenAiClient
                 'properties' => [
                     'display_name' => ['type' => 'string'],
                     'description' => ['type' => 'string'],
-                    'display_category' => ['type' => 'string', 'enum' => self::CATEGORIES],
+                    'display_category' => ['type' => 'string', 'enum' => $this->storefrontCategories()],
                     'brand' => ['type' => 'string'],
                     'sources' => ['type' => 'array', 'items' => ['type' => 'string']],
                 ],

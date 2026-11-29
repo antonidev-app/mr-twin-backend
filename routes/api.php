@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Accurate\AccurateConnectionController;
 use App\Http\Controllers\Admin\AuthController as AdminAuthController;
+use App\Http\Controllers\Admin\CategorySuggestionController as AdminCategorySuggestionController;
 use App\Http\Controllers\Admin\BannerController as AdminBannerController;
 use App\Http\Controllers\Admin\CustomerController as AdminCustomerController;
 use App\Http\Controllers\Admin\OrderController as AdminOrderController;
@@ -73,6 +74,7 @@ Route::prefix('admin')->group(function () {
         });
 
         Route::get('price-categories', [AdminPriceCategoryController::class, 'index']);
+        Route::get('categories/suggest', [AdminCategorySuggestionController::class, 'index']);
 
         Route::prefix('customers')->group(function () {
             Route::get('/', [AdminCustomerController::class, 'index']);
