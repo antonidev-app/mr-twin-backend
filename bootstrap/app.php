@@ -5,6 +5,7 @@ use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
@@ -39,6 +40,10 @@ return Application::configure(basePath: dirname(__DIR__))
                 return null; // already renders a clean {message, errors} body
             }
 
+            if ($e instanceof HttpResponseException) {
+                return null; // carries its own finished response
+            }
+
             $status = match (true) {
                 $e instanceof AuthenticationException => 401,
                 $e instanceof ModelNotFoundException => 404,
@@ -50,6 +55,9 @@ return Application::configure(basePath: dirname(__DIR__))
                 ? 'Terjadi kesalahan pada server.'
                 : ($e->getMessage() ?: 'Terjadi kesalahan.');
 
-            return response()->json(['message' => $message], $status);
+            // Keeps headers such as Retry-After on 429.
+            $headers = $e instanceof HttpExceptionInterface ? $e->getHeaders() : [];
+
+            return response()->json(['message' => $message], $status, $headers);
         });
     })->create();

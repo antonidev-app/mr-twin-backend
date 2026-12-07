@@ -7,6 +7,9 @@ use App\Observers\LocalOrderObserver;
 use App\Services\Accurate\AccurateClient;
 use App\Services\Ai\OpenAiClient;
 use App\Services\Payment\MidtransClient;
+use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -56,5 +59,14 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         LocalOrder::observe(LocalOrderObserver::class);
+
+        // Per address, across all accounts. Per-account limits are in LoginThrottle.
+        RateLimiter::for('login', fn (Request $request) => Limit::perMinute(20)
+            ->by($request->ip())
+            ->response(fn (Request $request, array $headers) => response()->json(
+                ['message' => "Terlalu banyak percobaan login. Coba lagi dalam {$headers['Retry-After']} detik."],
+                429,
+                $headers,
+            )));
     }
 }
