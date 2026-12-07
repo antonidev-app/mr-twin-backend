@@ -1,0 +1,27 @@
+meta {
+  name: 20. Mark Order Recorded in Accurate
+  type: http
+  seq: 20
+}
+
+put {
+  url: {{base_url}}/api/admin/orders/{{order_id}}/accurate-recorded
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{admin_token}}
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  { "recorded": true }
+}
+
+docs {
+  Paid orders only. Releases the local stock reservation. Nothing is sent to Accurate.
+}

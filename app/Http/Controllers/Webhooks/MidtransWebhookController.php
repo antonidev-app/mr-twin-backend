@@ -5,14 +5,16 @@ namespace App\Http\Controllers\Webhooks;
 use App\Http\Controllers\Controller;
 use App\Models\LocalOrder;
 use App\Models\WebhookEvent;
+use App\Services\Orders\OrderWorkflow;
 use App\Services\Payment\MidtransClient;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 class MidtransWebhookController extends Controller
 {
-    public function __invoke(Request $request, MidtransClient $client)
+    public function __invoke(Request $request, MidtransClient $client, OrderWorkflow $workflow)
     {
         $payload = $request->validate([
             'order_id' => ['required', 'string'],
@@ -36,7 +38,7 @@ class MidtransWebhookController extends Controller
             return response()->json(['message' => 'Already processed.']);
         }
 
-        $order = LocalOrder::where('midtrans_order_id', $payload['order_id'])->first();
+        $order = $this->findOrder($payload['order_id']);
 
         if (! $order) {
             Log::error('midtrans.webhook.order_not_found', ['order_id' => $payload['order_id']]);
@@ -44,34 +46,74 @@ class MidtransWebhookController extends Controller
             return response()->json(['message' => 'Order not found.'], 404);
         }
 
-        DB::transaction(function () use ($payload, $eventId, $order) {
+        DB::transaction(function () use ($payload, $eventId, $order, $workflow) {
             WebhookEvent::create([
                 'provider' => 'midtrans',
                 'event_id' => $eventId,
                 'payload' => $payload,
             ]);
 
-            $this->applyTransactionStatus($order, $payload);
+            $workflow->locked($order, fn (LocalOrder $fresh) => $this->applyTransactionStatus($fresh, $payload, $workflow));
         });
 
         return response()->json(['message' => 'OK']);
     }
 
-    protected function applyTransactionStatus(LocalOrder $order, array $payload): void
+    /**
+     * Each payment attempt gets its own `{order_number}-{random}` id and only
+     * the newest is stored, so an older attempt is traced by its prefix.
+     */
+    protected function findOrder(string $midtransOrderId): ?LocalOrder
+    {
+        return LocalOrder::where('midtrans_order_id', $midtransOrderId)->first()
+            ?? LocalOrder::where('order_number', Str::beforeLast($midtransOrderId, '-'))->first();
+    }
+
+    protected function applyTransactionStatus(LocalOrder $order, array $payload, OrderWorkflow $workflow): void
     {
         $status = $payload['transaction_status'];
+        $isLatestAttempt = $order->midtrans_order_id === $payload['order_id'];
 
         $isPaid = $status === 'settlement'
             || ($status === 'capture' && ($payload['fraud_status'] ?? null) === 'accept');
 
         if ($isPaid) {
-            $order->update([
+            // `settlement` follows `capture` for cards; by then the order may
+            // already be shipped, so a second notification changes nothing.
+            // After a payment, midtrans_order_id holds the attempt that paid.
+            if ($order->payment_status === 'paid') {
+                if (! $isLatestAttempt) {
+                    $workflow->record($order, $order->status, 'system', note: "Pembayaran ganda ({$payload['order_id']}). Kembalikan dana salah satunya.");
+                    Log::warning('midtrans.webhook.paid_twice', ['order_id' => $order->id]);
+                }
+
+                return;
+            }
+
+            $payment = [
+                'midtrans_order_id' => $payload['order_id'],
                 'payment_status' => 'paid',
                 'payment_method' => $payload['payment_type'] ?? null,
                 'paid_at' => now(),
-                'status' => 'processing',
-            ]);
+            ];
 
+            if ($order->status === 'pending') {
+                $workflow->transition($order, 'processing', 'system', note: 'Pembayaran diterima.', attributes: $payment);
+
+                return;
+            }
+
+            // Money arrived for a closed order: keep it closed and leave the
+            // decision (refund or reactivate) to an admin.
+            $order->update($payment);
+            $workflow->record($order, $order->status, 'system', note: 'Pembayaran masuk setelah pesanan ditutup. Perlu ditindaklanjuti.');
+            Log::warning('midtrans.webhook.paid_after_close', ['order_id' => $order->id]);
+
+            return;
+        }
+
+        // An abandoned attempt failing or expiring says nothing about the order.
+        if (! $isLatestAttempt) {
             return;
         }
 
@@ -81,7 +123,13 @@ class MidtransWebhookController extends Controller
             return;
         }
 
-        if ($status === 'expire') {
+        if ($status === 'expire' && $order->payment_status !== 'paid') {
+            if ($order->status === 'pending') {
+                $workflow->expire($order);
+
+                return;
+            }
+
             $order->update(['payment_status' => 'expired']);
         }
 

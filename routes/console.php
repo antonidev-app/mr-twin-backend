@@ -11,6 +11,9 @@ Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
 
+// Unpaid orders past their deadline are closed, which frees their stock.
+Schedule::command('orders:expire')->everyMinute()->withoutOverlapping()->onOneServer();
+
 // Categories first — items reference category_id, so keep synced_categories
 // reasonably fresh before the (much larger, slower) item sync runs.
 Schedule::job(new SyncAccurateCategoriesJob)->everyThirtyMinutes()->withoutOverlapping()->onOneServer();

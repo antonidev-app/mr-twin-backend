@@ -13,6 +13,14 @@ Status pesanan kamu sekarang: **{{ $statusLabel }}**.
 @endforeach
 </x-mail::table>
 
+@if ($order->shipping_cost > 0)
+Ongkos kirim ({{ $order->shipping_zone_name }}): Rp {{ number_format($order->shipping_cost, 0, ',', '.') }}
+@endif
+
+@if ($order->status === 'shipped' && $order->courier)
+Dikirim via **{{ $order->courier }}**@if ($order->tracking_number), nomor resi **{{ $order->tracking_number }}**@endif.
+@endif
+
 **Total: Rp {{ number_format($order->total_amount, 0, ',', '.') }}**
 
 <x-mail::button :url="$orderUrl">

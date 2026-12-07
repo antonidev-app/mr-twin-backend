@@ -21,7 +21,8 @@ class CustomerController extends Controller
             ->when($request->filled('q'), function ($query) use ($request) {
                 $term = $request->string('q');
                 $query->where(function ($query) use ($term) {
-                    $query->where('name', 'ilike', "%{$term}%")->orWhere('email', 'ilike', "%{$term}%");
+                    $query->where('name', 'ilike', "%{$term}%")->orWhere('email', 'ilike', "%{$term}%")
+                        ->orWhere('company_name', 'ilike', "%{$term}%");
                 });
             })
             ->orderBy('name')

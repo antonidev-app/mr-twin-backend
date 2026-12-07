@@ -20,14 +20,16 @@ headers {
 
 body:json {
   {
-    "status": "completed"
+    "status": "completed",
+    "note": ""
   }
 }
 
 docs {
-  Only pending/processing/shipped/completed/cancelled are accepted (422
-  otherwise) — this is the only place an order's status ever changes;
-  checkout always creates it as "pending".
+  Only legal moves are accepted (422 otherwise): pending -> processing
+  (paid only) or cancelled; processing -> shipped (paid only) or cancelled;
+  shipped -> completed; cancelled -> processing only if paid. `note` is
+  required when cancelling.
 
   If the status actually changes (no-op PATCHes with the same status
   don't), the customer is queued an email (App\Mail\OrderStatusUpdatedMail)

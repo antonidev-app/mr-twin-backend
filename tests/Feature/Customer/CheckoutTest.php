@@ -94,6 +94,23 @@ class CheckoutTest extends TestCase
         $this->assertDatabaseHas('local_orders', ['payment_status' => 'unpaid']);
     }
 
+    public function test_checkout_survives_a_midtrans_connection_failure(): void
+    {
+        $this->seedAccurateConnection();
+        Http::fake([
+            '*/accurate/api/item/detail.do*' => Http::response(['s' => true, 'd' => ['availableToSell' => 10]]),
+            '*/snap/v1/transactions' => Http::failedConnection(),
+        ]);
+
+        $customer = Customer::factory()->create();
+        $product = $this->makePublishedProduct(4, 50000);
+
+        $this->actingAs($customer, 'sanctum')
+            ->postJson('/api/orders', $this->checkoutPayload($customer, $product))
+            ->assertCreated()
+            ->assertJsonPath('data.snap_token', null);
+    }
+
     public function test_checkout_sets_a_payment_deadline_and_sends_a_matching_expiry_to_midtrans(): void
     {
         $this->seedAccurateConnection();

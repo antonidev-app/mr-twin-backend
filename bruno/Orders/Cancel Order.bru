@@ -1,0 +1,19 @@
+meta {
+  name: Cancel Order
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{base_url}}/api/orders/{{order_id}}/cancel
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{customer_token}}
+}
+
+docs {
+  Customer cancels their own unpaid `pending` order (422 otherwise).
+}
