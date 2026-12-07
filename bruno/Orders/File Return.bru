@@ -1,0 +1,19 @@
+meta {
+  name: File Return
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{base_url}}/api/orders/{{order_id}}/returns
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{customer_token}}
+}
+
+docs {
+  Multipart: reason, description, items[0][order_item_id], items[0][quantity], photos[]. Within 7 days of receipt.
+}

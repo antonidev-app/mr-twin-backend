@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\DB;
 
 class SyncedItem extends Model
 {
@@ -36,5 +37,18 @@ class SyncedItem extends Model
     public function tierPrices()
     {
         return $this->hasMany(SyncedItemPrice::class, 'item_id');
+    }
+
+    public function orderItems()
+    {
+        return $this->hasMany(LocalOrderItem::class, 'item_id');
+    }
+
+    /** Adds `reserved_quantity`: units held by storefront orders. */
+    public function scopeWithReservedQuantity($query): void
+    {
+        $query->withSum([
+            'orderItems as reserved_quantity' => fn ($q) => $q->whereHas('order', fn ($o) => $o->holdingStock()),
+        ], DB::raw('quantity - restocked_quantity'));
     }
 }

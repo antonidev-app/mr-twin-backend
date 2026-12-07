@@ -1,0 +1,19 @@
+meta {
+  name: 21. List Returns
+  type: http
+  seq: 21
+}
+
+get {
+  url: {{base_url}}/api/admin/returns
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{admin_token}}
+}
+
+docs {
+  Filter with ?status=requested|approved|rejected|received. Update with PATCH /api/admin/returns/{id}, flag refunds with PUT /api/admin/returns/{id}/refund.
+}

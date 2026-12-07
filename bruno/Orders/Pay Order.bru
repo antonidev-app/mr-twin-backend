@@ -19,6 +19,7 @@ docs {
   came back with `snap_token: null`, or the customer closed the Snap
   popup without paying and wants to try again. 422 if the order's
   `payment_status` is already `paid`, or if it's past `expires_at`
-  (order also gets marked `payment_status: expired` in that case).
+  (order is then cancelled with `payment_status: expired`), or if it
+  is no longer `pending`.
   Same 404-not-403 ownership check as "Get Order".
 }

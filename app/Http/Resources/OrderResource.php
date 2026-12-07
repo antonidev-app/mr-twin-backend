@@ -22,8 +22,16 @@ class OrderResource extends JsonResource
             'shipping_name' => $this->shipping_name,
             'shipping_phone' => $this->shipping_phone,
             'shipping_address' => $this->shipping_address,
+            'shipping_zone_name' => $this->shipping_zone_name,
+            'shipping_cost' => (float) $this->shipping_cost,
+            'courier' => $this->courier,
+            'tracking_number' => $this->tracking_number,
+            'shipped_at' => $this->shipped_at?->toIso8601String(),
             'created_at' => $this->created_at?->toIso8601String(),
             'items' => OrderItemResource::collection($this->whenLoaded('items')),
+            'returns' => OrderReturnResource::collection($this->whenLoaded('returns')),
+            'can_return' => $this->isReturnable(),
+            'return_deadline' => $this->returnDeadline()?->toIso8601String(),
         ];
     }
 }

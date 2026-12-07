@@ -54,6 +54,7 @@ class OrderStatusMailTest extends TestCase
     {
         Mail::fake();
         $order = $this->makeOrder();
+        $order->update(['payment_status' => 'paid']);
 
         $this->actingAs($this->admin(), 'sanctum')
             ->patchJson("/api/admin/orders/{$order->id}", ['status' => 'processing'])

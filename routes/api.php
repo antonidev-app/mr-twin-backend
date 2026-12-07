@@ -6,13 +6,16 @@ use App\Http\Controllers\Admin\CategorySuggestionController as AdminCategorySugg
 use App\Http\Controllers\Admin\BannerController as AdminBannerController;
 use App\Http\Controllers\Admin\CustomerController as AdminCustomerController;
 use App\Http\Controllers\Admin\OrderController as AdminOrderController;
+use App\Http\Controllers\Admin\OrderReturnController as AdminOrderReturnController;
 use App\Http\Controllers\Admin\PriceCategoryController as AdminPriceCategoryController;
 use App\Http\Controllers\Admin\ProductController as AdminProductController;
+use App\Http\Controllers\Admin\ShippingZoneController as AdminShippingZoneController;
 use App\Http\Controllers\Admin\SyncController as AdminSyncController;
 use App\Http\Controllers\Auth\CustomerAuthController;
 use App\Http\Controllers\Catalog\BannerController;
 use App\Http\Controllers\Catalog\ProductController;
 use App\Http\Controllers\Customer\OrderController;
+use App\Http\Controllers\Customer\OrderReturnController;
 use App\Http\Controllers\Webhooks\MidtransWebhookController;
 use Illuminate\Support\Facades\Route;
 
@@ -25,6 +28,7 @@ Route::prefix('catalog')->middleware('optional.customer')->group(function () {
     Route::get('products/{product}/related', [ProductController::class, 'related']);
     Route::get('categories', [ProductController::class, 'categories']);
     Route::get('banners', [BannerController::class, 'index']);
+    Route::get('shipping-zones', [ProductController::class, 'shippingZones']);
 });
 
 // Public customer auth.
@@ -45,6 +49,9 @@ Route::middleware(['auth:sanctum', 'customer'])->group(function () {
         Route::post('/', [OrderController::class, 'store']);
         Route::get('{order}', [OrderController::class, 'show']);
         Route::post('{order}/pay', [OrderController::class, 'pay']);
+        Route::post('{order}/cancel', [OrderController::class, 'cancel']);
+        Route::post('{order}/complete', [OrderController::class, 'complete']);
+        Route::post('{order}/returns', [OrderReturnController::class, 'store'])->middleware('throttle:10,1');
     });
 });
 
@@ -99,6 +106,21 @@ Route::prefix('admin')->group(function () {
             Route::get('/', [AdminOrderController::class, 'index']);
             Route::get('{order}', [AdminOrderController::class, 'show']);
             Route::patch('{order}', [AdminOrderController::class, 'update']);
+            Route::put('{order}/accurate-recorded', [AdminOrderController::class, 'accurateRecorded']);
+        });
+
+        Route::prefix('returns')->group(function () {
+            Route::get('/', [AdminOrderReturnController::class, 'index']);
+            Route::get('{return}', [AdminOrderReturnController::class, 'show']);
+            Route::patch('{return}', [AdminOrderReturnController::class, 'update']);
+            Route::put('{return}/refund', [AdminOrderReturnController::class, 'refund']);
+        });
+
+        Route::prefix('shipping-zones')->group(function () {
+            Route::get('/', [AdminShippingZoneController::class, 'index']);
+            Route::post('/', [AdminShippingZoneController::class, 'store']);
+            Route::put('{zone}', [AdminShippingZoneController::class, 'update']);
+            Route::delete('{zone}', [AdminShippingZoneController::class, 'destroy']);
         });
 
         Route::prefix('banners')->group(function () {

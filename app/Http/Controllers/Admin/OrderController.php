@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\Admin\AdminOrderResource;
 use App\Models\LocalOrder;
+use App\Services\Orders\OrderWorkflow;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
@@ -30,17 +31,77 @@ class OrderController extends Controller
 
     public function show(LocalOrder $order)
     {
-        return new AdminOrderResource($order->load(['items', 'customer']));
+        return $this->detail($order);
     }
 
-    public function update(Request $request, LocalOrder $order)
+    public function update(Request $request, LocalOrder $order, OrderWorkflow $workflow)
     {
         $validated = $request->validate([
             'status' => ['required', Rule::in(self::STATUSES)],
+            'note' => ['nullable', 'required_if:status,cancelled', 'string', 'max:500'],
+            'courier' => ['nullable', 'required_if:status,shipped', 'string', 'max:100'],
+            'tracking_number' => ['nullable', 'string', 'max:100'],
         ]);
 
-        $order->update($validated);
+        $order = $workflow->locked($order, function (LocalOrder $fresh) use ($request, $validated, $workflow) {
+            $shipping = $validated['status'] === 'shipped'
+                ? ['courier' => $validated['courier'], 'tracking_number' => $validated['tracking_number'] ?? null]
+                : [];
 
-        return new AdminOrderResource($order->load(['items', 'customer']));
+            if ($fresh->status === $validated['status']) {
+                // Re-sending `shipped` corrects a mistyped courier or tracking number.
+                if ($shipping && $fresh->fill($shipping)->isDirty()) {
+                    $fresh->save();
+                    $workflow->record($fresh, $fresh->status, 'admin', $request->user()->name, 'Data pengiriman diperbarui.');
+                }
+
+                return;
+            }
+
+            $workflow->transition(
+                $fresh,
+                $validated['status'],
+                'admin',
+                $request->user()->name,
+                $validated['note'] ?? null,
+                $shipping ? [...$shipping, 'shipped_at' => now()] : [],
+            );
+        });
+
+        return $this->detail($order);
+    }
+
+    /** Mark (or unmark) the order as entered into Accurate by the company's team. */
+    public function accurateRecorded(Request $request, LocalOrder $order, OrderWorkflow $workflow)
+    {
+        $recorded = (bool) $request->validate(['recorded' => ['required', 'boolean']])['recorded'];
+
+        $order = $workflow->locked($order, function (LocalOrder $fresh) use ($request, $recorded, $workflow) {
+            abort_unless(
+                $fresh->payment_status === 'paid' && $fresh->status !== 'cancelled',
+                422,
+                'Hanya pesanan lunas yang tidak dibatalkan yang bisa ditandai.'
+            );
+
+            if (($fresh->accurate_recorded_at !== null) === $recorded) {
+                return;
+            }
+
+            $fresh->update(['accurate_recorded_at' => $recorded ? now() : null]);
+            $workflow->record(
+                $fresh,
+                $fresh->status,
+                'admin',
+                $request->user()->name,
+                $recorded ? 'Ditandai sudah diinput di Accurate.' : 'Tanda input Accurate dibatalkan.',
+            );
+        });
+
+        return $this->detail($order);
+    }
+
+    protected function detail(LocalOrder $order): AdminOrderResource
+    {
+        return new AdminOrderResource($order->load(['items', 'customer', 'statusHistories']));
     }
 }

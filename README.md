@@ -97,9 +97,40 @@ Synced data lands in `synced_items` / `synced_categories` — raw mirrors, untou
 
 `POST /api/admin/products/{item}/ai-draft` (admin token) can draft `display_name`/`description`/`display_category`/`brand` for a single item by asking OpenAI to research it (web search + Structured Outputs, `App\Services\Ai\OpenAiClient`) — it only returns the draft, it never writes to `product_display` itself, so it's safe to call speculatively and just discard the result.
 
+## Order status rules and stock reservation
+
+Every status change goes through `App\Services\Orders\OrderWorkflow`, which also writes `local_order_status_histories`.
+
+| From | Allowed next |
+|---|---|
+| `pending` | `processing` (paid only), `cancelled` |
+| `processing` | `shipped` (paid only), `cancelled` |
+| `shipped` | `completed` |
+| `cancelled` | `processing` (only if a payment arrived after it was closed) |
+
+An admin cancellation needs a `note`. A customer can cancel their own unpaid `pending` order (`POST /api/orders/{order}/cancel`).
+
+Accurate is never written to, so storefront orders are held locally: **sellable = Accurate stock − quantities of orders holding stock**. An order stops holding stock when it is cancelled, when it is unpaid and past its deadline, or when an admin marks it as entered into Accurate (`PUT /api/admin/orders/{order}/accurate-recorded`, body `{"recorded": true}`).
+
+`php artisan orders:expire` cancels overdue unpaid orders. It is scheduled every minute, so `php artisan schedule:work` (or cron) must be running.
+
+## Shipping
+
+Admins manage flat rates per zone (`/api/admin/shipping-zones`); the storefront lists the active ones (`GET /api/catalog/shipping-zones`). Checkout requires `shipping_zone_id` once any zone is active, and copies the name and rate onto the order. With no zones, shipping is free.
+
+Moving an order to `shipped` requires `courier`; `tracking_number` is optional (own delivery has none). Send `shipped` again to correct either. The customer closes the order with `POST /api/orders/{order}/complete`.
+
+## Returns
+
+A buyer can file a return for a `completed` order within 7 days of `completed_at` (`POST /api/orders/{order}/returns`, multipart): reason `damaged`, `wrong_item` or `not_as_described`, quantities per order item, and 1–3 photos of at most 2 MB. Photos are stored on the private `local` disk and served through 30-minute signed links.
+
+Admin flow: `requested` → `approved` or `rejected` (needs a note) → `received`, where each line is marked sellable or not. The refund (item prices only, not shipping) is sent outside this system and just flagged.
+
+Sellable returned units stop being reserved while the order is not yet entered into Accurate. Once it is, the team records the sales return in Accurate, which is what raises the stock.
+
 ## Order status emails
 
-`PATCH /api/admin/orders/{order}` accepts `pending`/`processing`/`shipped`/`completed`/`cancelled`. Any time an order's status actually changes — whether from this endpoint or from the Midtrans webhook below — `App\Observers\LocalOrderObserver` queues an email (`App\Mail\OrderStatusUpdatedMail`) via the same `database` queue the sync jobs use (a no-op update with the same status doesn't re-trigger it). `php artisan queue:work` needs to be running for it to actually go out, same requirement as syncing. Locally `MAIL_MAILER=log` (the default) writes the rendered email to `storage/logs/laravel.log` instead of a real inbox — no SMTP setup needed to see it working. `FRONTEND_URL` (default `http://localhost:5173`, `mr-twin-web`'s dev port) is used to build the "Lihat Detail Pesanan" link in the email.
+`PATCH /api/admin/orders/{order}` follows the rules above. Any time an order's status actually changes — whether from this endpoint or from the Midtrans webhook below — `App\Observers\LocalOrderObserver` queues an email (`App\Mail\OrderStatusUpdatedMail`) via the same `database` queue the sync jobs use (a no-op update with the same status doesn't re-trigger it). `php artisan queue:work` needs to be running for it to actually go out, same requirement as syncing. Locally `MAIL_MAILER=log` (the default) writes the rendered email to `storage/logs/laravel.log` instead of a real inbox — no SMTP setup needed to see it working. `FRONTEND_URL` (default `http://localhost:5173`, `mr-twin-web`'s dev port) is used to build the "Lihat Detail Pesanan" link in the email.
 
 ## Payments (Midtrans)
 

@@ -4,6 +4,7 @@ namespace App\Services\Payment;
 
 use App\Exceptions\Payment\MidtransException;
 use App\Models\LocalOrder;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -65,9 +66,13 @@ class MidtransClient
             ];
         }
 
-        $response = Http::withBasicAuth($this->serverKey, '')
-            ->withHeaders(['Accept' => 'application/json'])
-            ->post("{$this->snapBaseUrl()}/snap/v1/transactions", $payload);
+        try {
+            $response = Http::withBasicAuth($this->serverKey, '')
+                ->withHeaders(['Accept' => 'application/json'])
+                ->post("{$this->snapBaseUrl()}/snap/v1/transactions", $payload);
+        } catch (ConnectionException $e) {
+            throw new MidtransException('Midtrans tidak bisa dihubungi.', previous: $e);
+        }
 
         $json = $response->json() ?? [];
 

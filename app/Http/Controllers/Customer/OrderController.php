@@ -7,20 +7,26 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\OrderResource;
 use App\Models\LocalOrder;
 use App\Models\ProductDisplay;
+use App\Models\ShippingZone;
+use App\Models\SyncedItem;
 use App\Models\SyncedPriceCategory;
 use App\Services\Accurate\AccurateClient;
 use App\Services\Accurate\AccurateItemMapper;
+use App\Services\Orders\OrderWorkflow;
 use App\Services\Payment\MidtransClient;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 class OrderController extends Controller
 {
     public function __construct(
         protected AccurateClient $accurateClient,
         protected MidtransClient $midtransClient,
+        protected OrderWorkflow $workflow,
     ) {}
 
     public function index(Request $request)
@@ -36,7 +42,7 @@ class OrderController extends Controller
         // non-owner via a different status code.
         abort_unless($order->customer_id === $request->user()->id, 404);
 
-        return new OrderResource($order->load('items'));
+        return $this->detail($order);
     }
 
     public function store(Request $request)
@@ -50,7 +56,16 @@ class OrderController extends Controller
             'shipping_name' => ['required', 'string', 'max:255'],
             'shipping_phone' => ['required', 'string', 'max:50'],
             'shipping_address' => ['required', 'string'],
+            // Shipping is free until an admin sets up at least one zone.
+            'shipping_zone_id' => [
+                Rule::requiredIf(fn () => ShippingZone::where('is_active', true)->exists()),
+                'nullable',
+                'integer',
+                Rule::exists('shipping_zones', 'id')->where('is_active', true),
+            ],
         ]);
+
+        $zone = ShippingZone::find($validated['shipping_zone_id'] ?? null);
 
         // Gabung quantity per product_id kalau client kirim produk yang sama 2x.
         $requested = collect($validated['items'])
@@ -89,14 +104,6 @@ class OrderController extends Controller
 
             $availableToSell = $detail['d']['availableToSell'] ?? 0;
 
-            if ($quantity > $availableToSell) {
-                return response()->json([
-                    'message' => "Insufficient stock for {$item->name}.",
-                    'sku' => $item->sku,
-                    'available' => $availableToSell,
-                ], 422);
-            }
-
             // Harga SELALU dihitung server-side — tidak pernah percaya harga dari
             // client. Urutan preferensi: price_override hasil kurasi (harus sama
             // dengan yang tampil di katalog), lalu retail price live dari
@@ -111,17 +118,46 @@ class OrderController extends Controller
                 ?? AccurateItemMapper::resolveRetailPrice($detail['d'] ?? [])
                 ?? (float) $item->unit_price;
 
-            $lineItems[] = ['item' => $item, 'quantity' => $quantity, 'unit_price' => $price];
+            $lineItems[] = [
+                'item' => $item,
+                'quantity' => $quantity,
+                'unit_price' => $price,
+                'available' => $availableToSell,
+            ];
         }
 
-        $order = DB::transaction(function () use ($customer, $lineItems, $validated) {
+        $order = DB::transaction(function () use ($customer, $lineItems, $validated, $zone) {
+            // Lock the item rows (in id order, to avoid deadlocks) so two
+            // checkouts can't both count the same last unit as free.
+            $itemIds = collect($lineItems)->map(fn ($li) => $li['item']->id)->sort()->values();
+            SyncedItem::whereIn('id', $itemIds)->orderBy('id')->lockForUpdate()->get(['id']);
+            $reserved = SyncedItem::whereIn('id', $itemIds)
+                ->withReservedQuantity()
+                ->get()
+                ->pluck('reserved_quantity', 'id');
+
+            foreach ($lineItems as $li) {
+                $free = max(0, $li['available'] - (float) $reserved[$li['item']->id]);
+
+                if ($li['quantity'] > $free) {
+                    // Thrown, not returned, so the transaction rolls back.
+                    throw new HttpResponseException(response()->json([
+                        'message' => "Insufficient stock for {$li['item']->name}.",
+                        'sku' => $li['item']->sku,
+                        'available' => $free,
+                    ], 422));
+                }
+            }
+
             $order = LocalOrder::create([
                 'customer_id' => $customer->id,
                 'order_number' => 'ORD-'.strtoupper(Str::ulid()),
                 'status' => 'pending',
                 'payment_status' => 'unpaid',
                 'expires_at' => now()->addMinutes(config('services.orders.payment_expiry_minutes')),
-                'total_amount' => collect($lineItems)->sum(fn ($li) => $li['unit_price'] * $li['quantity']),
+                'total_amount' => collect($lineItems)->sum(fn ($li) => $li['unit_price'] * $li['quantity']) + ($zone?->rate ?? 0),
+                'shipping_zone_name' => $zone?->name,
+                'shipping_cost' => $zone?->rate ?? 0,
                 'shipping_name' => $validated['shipping_name'],
                 'shipping_phone' => $validated['shipping_phone'],
                 'shipping_address' => $validated['shipping_address'],
@@ -137,6 +173,8 @@ class OrderController extends Controller
                     'subtotal' => $li['unit_price'] * $li['quantity'],
                 ]);
             }
+
+            $this->workflow->record($order, null, 'customer', $customer->name);
 
             return $order;
         });
@@ -165,16 +203,59 @@ class OrderController extends Controller
         // guard closes the gap where the webhook hasn't landed yet but the
         // order's own deadline has already passed.
         if ($order->isExpired()) {
-            if ($order->payment_status !== 'expired') {
-                $order->update(['payment_status' => 'expired']);
-            }
+            $this->workflow->expire($order);
 
             return response()->json(['message' => 'Batas waktu pembayaran pesanan ini sudah lewat.'], 422);
+        }
+
+        if ($order->status !== 'pending') {
+            return response()->json(['message' => 'Pesanan ini sudah tidak bisa dibayar.'], 422);
         }
 
         $this->issuePaymentToken($order);
 
         return new OrderResource($order->load('items'));
+    }
+
+    public function cancel(Request $request, LocalOrder $order)
+    {
+        abort_unless($order->customer_id === $request->user()->id, 404);
+
+        $order = $this->workflow->locked($order, function (LocalOrder $fresh) use ($request) {
+            abort_unless(
+                $fresh->status === 'pending' && $fresh->payment_status !== 'paid',
+                422,
+                'Hanya pesanan yang belum dibayar yang bisa dibatalkan.'
+            );
+
+            $this->workflow->transition($fresh, 'cancelled', 'customer', $request->user()->name);
+        });
+
+        return new OrderResource($order->load('items'));
+    }
+
+    /** The customer confirms the parcel arrived. */
+    public function complete(Request $request, LocalOrder $order)
+    {
+        abort_unless($order->customer_id === $request->user()->id, 404);
+
+        $order = $this->workflow->locked($order, function (LocalOrder $fresh) use ($request) {
+            abort_unless($fresh->status === 'shipped', 422, 'Hanya pesanan yang sedang dikirim yang bisa diselesaikan.');
+
+            $this->workflow->transition($fresh, 'completed', 'customer', $request->user()->name, 'Pesanan diterima pembeli.');
+        });
+
+        return $this->detail($order);
+    }
+
+    protected function detail(LocalOrder $order): OrderResource
+    {
+        $order->load(['items', 'returns.items.orderItem']);
+
+        $returnable = $order->returnableQuantities();
+        $order->items->each(fn ($item) => $item->setAttribute('returnable_quantity', $returnable[$item->id]));
+
+        return new OrderResource($order);
     }
 
     protected function issuePaymentToken(LocalOrder $order): void
