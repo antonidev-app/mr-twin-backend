@@ -134,6 +134,10 @@ Sellable returned units stop being reserved while the order is not yet entered i
 
 `POST /api/auth/forgot-password` and `/reset-password` send a 60-minute link to `FRONTEND_URL/reset-password`. The email is queued, so `php artisan queue:work` must be running.
 
+## Login limits
+
+Both logins allow 5 attempts a minute per email and IP address (reset by a successful login) and 20 a minute per IP address, answering 429 with `Retry-After`. Behind a reverse proxy or CDN, configure trusted proxies, or every visitor shares the proxy's address.
+
 ## Order status emails
 
 `PATCH /api/admin/orders/{order}` follows the rules above. Any time an order's status actually changes — whether from this endpoint or from the Midtrans webhook below — `App\Observers\LocalOrderObserver` queues an email (`App\Mail\OrderStatusUpdatedMail`) via the same `database` queue the sync jobs use (a no-op update with the same status doesn't re-trigger it). `php artisan queue:work` needs to be running for it to actually go out, same requirement as syncing. Locally `MAIL_MAILER=log` (the default) writes the rendered email to `storage/logs/laravel.log` instead of a real inbox — no SMTP setup needed to see it working. `FRONTEND_URL` (default `http://localhost:5173`, `mr-twin-web`'s dev port) is used to build the "Lihat Detail Pesanan" link in the email.

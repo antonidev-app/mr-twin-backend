@@ -37,7 +37,7 @@ Route::prefix('catalog')->middleware('optional.customer')->group(function () {
 // Public customer auth.
 Route::prefix('auth')->group(function () {
     Route::post('register', [CustomerAuthController::class, 'register']);
-    Route::post('login', [CustomerAuthController::class, 'login']);
+    Route::post('login', [CustomerAuthController::class, 'login'])->middleware('throttle:login');
 
     Route::middleware('throttle:5,1')->group(function () {
         Route::post('forgot-password', [CustomerPasswordController::class, 'forgot']);
@@ -75,7 +75,7 @@ Route::middleware(['auth:sanctum', 'customer'])->group(function () {
 
 // Admin (mr-twin-backoffice) — token must belong to a User, not a Customer.
 Route::prefix('admin')->group(function () {
-    Route::post('login', [AdminAuthController::class, 'login']);
+    Route::post('login', [AdminAuthController::class, 'login'])->middleware('throttle:login');
 
     Route::middleware(['auth:sanctum', 'admin'])->group(function () {
         Route::post('logout', [AdminAuthController::class, 'logout']);
