@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Notifications\CustomerResetPassword;
 use Database\Factories\CustomerFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
@@ -19,6 +20,9 @@ class Customer extends Authenticatable
         'phone',
         'password',
         'price_category_id',
+        'company_name',
+        'tax_id',
+        'company_address',
     ];
 
     protected $hidden = [
@@ -31,6 +35,16 @@ class Customer extends Authenticatable
         return [
             'password' => 'hashed',
         ];
+    }
+
+    public function addresses()
+    {
+        return $this->hasMany(CustomerAddress::class);
+    }
+
+    public function sendPasswordResetNotification($token): void
+    {
+        $this->notify(new CustomerResetPassword($token));
     }
 
     public function orders()

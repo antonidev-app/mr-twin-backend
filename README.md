@@ -128,6 +128,12 @@ Admin flow: `requested` → `approved` or `rejected` (needs a note) → `receive
 
 Sellable returned units stop being reserved while the order is not yet entered into Accurate. Once it is, the team records the sales return in Accurate, which is what raises the stock.
 
+## Customer account
+
+`/api/me` (profile and company data), `/api/me/password`, and `/api/me/addresses` (up to 10, exactly one default). Orders copy `company_name` and `tax_id` at checkout. Price tiers are still assigned by an admin only.
+
+`POST /api/auth/forgot-password` and `/reset-password` send a 60-minute link to `FRONTEND_URL/reset-password`. The email is queued, so `php artisan queue:work` must be running.
+
 ## Order status emails
 
 `PATCH /api/admin/orders/{order}` follows the rules above. Any time an order's status actually changes — whether from this endpoint or from the Midtrans webhook below — `App\Observers\LocalOrderObserver` queues an email (`App\Mail\OrderStatusUpdatedMail`) via the same `database` queue the sync jobs use (a no-op update with the same status doesn't re-trigger it). `php artisan queue:work` needs to be running for it to actually go out, same requirement as syncing. Locally `MAIL_MAILER=log` (the default) writes the rendered email to `storage/logs/laravel.log` instead of a real inbox — no SMTP setup needed to see it working. `FRONTEND_URL` (default `http://localhost:5173`, `mr-twin-web`'s dev port) is used to build the "Lihat Detail Pesanan" link in the email.

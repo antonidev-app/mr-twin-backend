@@ -156,6 +156,8 @@ class OrderController extends Controller
                 'payment_status' => 'unpaid',
                 'expires_at' => now()->addMinutes(config('services.orders.payment_expiry_minutes')),
                 'total_amount' => collect($lineItems)->sum(fn ($li) => $li['unit_price'] * $li['quantity']) + ($zone?->rate ?? 0),
+                'company_name' => $customer->company_name,
+                'tax_id' => $customer->tax_id,
                 'shipping_zone_name' => $zone?->name,
                 'shipping_cost' => $zone?->rate ?? 0,
                 'shipping_name' => $validated['shipping_name'],

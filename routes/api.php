@@ -12,10 +12,13 @@ use App\Http\Controllers\Admin\ProductController as AdminProductController;
 use App\Http\Controllers\Admin\ShippingZoneController as AdminShippingZoneController;
 use App\Http\Controllers\Admin\SyncController as AdminSyncController;
 use App\Http\Controllers\Auth\CustomerAuthController;
+use App\Http\Controllers\Auth\CustomerPasswordController;
 use App\Http\Controllers\Catalog\BannerController;
 use App\Http\Controllers\Catalog\ProductController;
+use App\Http\Controllers\Customer\AddressController;
 use App\Http\Controllers\Customer\OrderController;
 use App\Http\Controllers\Customer\OrderReturnController;
+use App\Http\Controllers\Customer\ProfileController;
 use App\Http\Controllers\Webhooks\MidtransWebhookController;
 use Illuminate\Support\Facades\Route;
 
@@ -35,6 +38,11 @@ Route::prefix('catalog')->middleware('optional.customer')->group(function () {
 Route::prefix('auth')->group(function () {
     Route::post('register', [CustomerAuthController::class, 'register']);
     Route::post('login', [CustomerAuthController::class, 'login']);
+
+    Route::middleware('throttle:5,1')->group(function () {
+        Route::post('forgot-password', [CustomerPasswordController::class, 'forgot']);
+        Route::post('reset-password', [CustomerPasswordController::class, 'reset']);
+    });
 });
 
 // Public payment gateway webhooks — verified by signature, not auth.
@@ -43,6 +51,16 @@ Route::post('webhooks/midtrans', MidtransWebhookController::class)->middleware('
 // Customer-only — token must belong to a Customer, not an admin User.
 Route::middleware(['auth:sanctum', 'customer'])->group(function () {
     Route::post('auth/logout', [CustomerAuthController::class, 'logout']);
+
+    Route::prefix('me')->group(function () {
+        Route::get('/', [ProfileController::class, 'show']);
+        Route::put('/', [ProfileController::class, 'update']);
+        Route::put('password', [ProfileController::class, 'password'])->middleware('throttle:5,1');
+        Route::get('addresses', [AddressController::class, 'index']);
+        Route::post('addresses', [AddressController::class, 'store']);
+        Route::put('addresses/{address}', [AddressController::class, 'update']);
+        Route::delete('addresses/{address}', [AddressController::class, 'destroy']);
+    });
 
     Route::prefix('orders')->group(function () {
         Route::get('/', [OrderController::class, 'index']);

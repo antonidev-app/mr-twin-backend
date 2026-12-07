@@ -1,0 +1,19 @@
+meta {
+  name: List Addresses
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{base_url}}/api/me/addresses
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{customer_token}}
+}
+
+docs {
+  POST/PUT/DELETE under the same path manage the address book.
+}

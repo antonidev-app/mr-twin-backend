@@ -23,6 +23,8 @@ class AdminOrderResource extends JsonResource
             'shipping_name' => $this->shipping_name,
             'shipping_phone' => $this->shipping_phone,
             'shipping_address' => $this->shipping_address,
+            'company_name' => $this->company_name,
+            'tax_id' => $this->tax_id,
             'shipping_zone_name' => $this->shipping_zone_name,
             'shipping_cost' => (float) $this->shipping_cost,
             'courier' => $this->courier,

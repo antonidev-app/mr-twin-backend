@@ -14,6 +14,9 @@ class CustomerAdminResource extends JsonResource
             'name' => $this->name,
             'email' => $this->email,
             'phone' => $this->phone,
+            'company_name' => $this->company_name,
+            'tax_id' => $this->tax_id,
+            'company_address' => $this->company_address,
             'price_category_id' => $this->price_category_id,
             'price_category' => $this->whenLoaded('priceCategory', fn () => $this->priceCategory ? [
                 'id' => $this->priceCategory->id,

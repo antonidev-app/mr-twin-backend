@@ -1,0 +1,19 @@
+meta {
+  name: Profile
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{base_url}}/api/me
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{customer_token}}
+}
+
+docs {
+  PUT the same path to edit name, phone and company data.
+}
