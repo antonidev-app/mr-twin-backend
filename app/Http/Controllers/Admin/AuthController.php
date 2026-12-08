@@ -28,9 +28,14 @@ class AuthController extends Controller
         $throttle->succeeded($request, 'admin');
 
         return response()->json([
-            'user' => ['id' => $user->id, 'name' => $user->name, 'email' => $user->email],
+            'user' => $user->toAccount(),
             'token' => $user->createToken('admin-auth')->plainTextToken,
         ]);
+    }
+
+    public function me(Request $request)
+    {
+        return response()->json(['user' => $request->user()->toAccount()]);
     }
 
     public function logout(Request $request)

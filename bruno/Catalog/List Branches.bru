@@ -1,0 +1,16 @@
+meta {
+  name: List Branches
+  type: http
+  seq: 20
+}
+
+get {
+  url: {{base_url}}/api/catalog/branches
+  body: none
+  auth: none
+}
+
+docs {
+  Branches selling online. Pass their id as `branch_id` to the product
+  endpoints and to checkout.
+}

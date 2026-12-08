@@ -1,0 +1,31 @@
+meta {
+  name: 23. Update Branch
+  type: http
+  seq: 23
+}
+
+put {
+  url: {{base_url}}/api/admin/branches/1
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{admin_token}}
+}
+
+body:json {
+  {
+    "name": "Toko A",
+    "address": "Jl. Contoh 1",
+    "city": "Banjarbaru",
+    "phone": null,
+    "latitude": null,
+    "longitude": null,
+    "is_active": true
+  }
+}
+
+docs {
+  Activating a branch queues its stock sync.
+}

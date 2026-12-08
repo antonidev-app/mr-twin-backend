@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Customer;
 use App\Exceptions\Payment\MidtransException;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\OrderResource;
+use App\Models\Branch;
 use App\Models\LocalOrder;
 use App\Models\ProductDisplay;
 use App\Models\ShippingZone;
@@ -49,23 +50,34 @@ class OrderController extends Controller
     {
         $customer = $request->user();
 
+        $pickup = $request->input('fulfillment_method') === 'pickup';
+
         $validated = $request->validate([
+            'fulfillment_method' => ['sometimes', Rule::in(['delivery', 'pickup'])],
+            // Required once any branch sells online, and always for pickup.
+            'branch_id' => [
+                Rule::requiredIf(fn () => $pickup || Branch::sellingOnline()->exists()),
+                'nullable',
+                'integer',
+                Rule::exists('branches', 'id')->where('is_active', true)->whereNotNull('stock_synced_at'),
+            ],
             'items' => ['required', 'array', 'min:1'],
             'items.*.product_id' => ['required', 'integer', 'exists:product_display,id'],
             'items.*.quantity' => ['required', 'numeric', 'min:0.01'],
             'shipping_name' => ['required', 'string', 'max:255'],
             'shipping_phone' => ['required', 'string', 'max:50'],
-            'shipping_address' => ['required', 'string'],
+            'shipping_address' => [Rule::requiredIf(! $pickup), 'nullable', 'string'],
             // Shipping is free until an admin sets up at least one zone.
             'shipping_zone_id' => [
-                Rule::requiredIf(fn () => ShippingZone::where('is_active', true)->exists()),
+                Rule::requiredIf(fn () => ! $pickup && ShippingZone::where('is_active', true)->exists()),
                 'nullable',
                 'integer',
                 Rule::exists('shipping_zones', 'id')->where('is_active', true),
             ],
         ]);
 
-        $zone = ShippingZone::find($validated['shipping_zone_id'] ?? null);
+        $zone = $pickup ? null : ShippingZone::find($validated['shipping_zone_id'] ?? null);
+        $branch = Branch::find($validated['branch_id'] ?? null);
 
         // Gabung quantity per product_id kalau client kirim produk yang sama 2x.
         $requested = collect($validated['items'])
@@ -123,26 +135,32 @@ class OrderController extends Controller
                 'quantity' => $quantity,
                 'unit_price' => $price,
                 'available' => $availableToSell,
+                // Same live answer: what is physically in the chosen branch.
+                'in_branch' => $branch ? (float) (collect($detail['d']['detailWarehouseData'] ?? [])
+                    ->firstWhere('id', $branch->accurate_warehouse_id)['balance'] ?? 0) : null,
             ];
         }
 
-        $order = DB::transaction(function () use ($customer, $lineItems, $validated, $zone) {
+        $order = DB::transaction(function () use ($customer, $lineItems, $validated, $zone, $branch, $pickup) {
             // Lock the item rows (in id order, to avoid deadlocks) so two
             // checkouts can't both count the same last unit as free.
             $itemIds = collect($lineItems)->map(fn ($li) => $li['item']->id)->sort()->values();
             SyncedItem::whereIn('id', $itemIds)->orderBy('id')->lockForUpdate()->get(['id']);
-            $reserved = SyncedItem::whereIn('id', $itemIds)
+            $locked = SyncedItem::whereIn('id', $itemIds)
                 ->withReservedQuantity()
+                ->when($branch, fn ($q) => $q->withBranchStock($branch->id))
                 ->get()
-                ->pluck('reserved_quantity', 'id');
+                ->keyBy('id');
 
             foreach ($lineItems as $li) {
-                $free = max(0, $li['available'] - (float) $reserved[$li['item']->id]);
+                $free = $locked[$li['item']->id]->sellable((float) $li['available'], $li['in_branch']);
 
                 if ($li['quantity'] > $free) {
                     // Thrown, not returned, so the transaction rolls back.
                     throw new HttpResponseException(response()->json([
-                        'message' => "Insufficient stock for {$li['item']->name}.",
+                        'message' => $branch
+                            ? "Stok {$li['item']->name} di {$branch->name} tidak cukup."
+                            : "Insufficient stock for {$li['item']->name}.",
                         'sku' => $li['item']->sku,
                         'available' => $free,
                     ], 422));
@@ -156,13 +174,17 @@ class OrderController extends Controller
                 'payment_status' => 'unpaid',
                 'expires_at' => now()->addMinutes(config('services.orders.payment_expiry_minutes')),
                 'total_amount' => collect($lineItems)->sum(fn ($li) => $li['unit_price'] * $li['quantity']) + ($zone?->rate ?? 0),
+                'fulfillment_method' => $pickup ? 'pickup' : 'delivery',
+                'pickup_code' => $pickup ? sprintf('%06d', random_int(0, 999999)) : null,
+                'branch_id' => $branch?->id,
+                'branch_name' => $branch?->name,
                 'company_name' => $customer->company_name,
                 'tax_id' => $customer->tax_id,
                 'shipping_zone_name' => $zone?->name,
                 'shipping_cost' => $zone?->rate ?? 0,
                 'shipping_name' => $validated['shipping_name'],
                 'shipping_phone' => $validated['shipping_phone'],
-                'shipping_address' => $validated['shipping_address'],
+                'shipping_address' => $pickup ? null : $validated['shipping_address'],
             ]);
 
             foreach ($lineItems as $li) {
@@ -188,7 +210,7 @@ class OrderController extends Controller
         // immediately.
         $this->issuePaymentToken($order);
 
-        return new OrderResource($order->load('items'));
+        return new OrderResource($order->load(['items', 'branch']));
     }
 
     public function pay(Request $request, LocalOrder $order)
@@ -216,7 +238,7 @@ class OrderController extends Controller
 
         $this->issuePaymentToken($order);
 
-        return new OrderResource($order->load('items'));
+        return new OrderResource($order->load(['items', 'branch']));
     }
 
     public function cancel(Request $request, LocalOrder $order)
@@ -233,7 +255,7 @@ class OrderController extends Controller
             $this->workflow->transition($fresh, 'cancelled', 'customer', $request->user()->name);
         });
 
-        return new OrderResource($order->load('items'));
+        return new OrderResource($order->load(['items', 'branch']));
     }
 
     /** The customer confirms the parcel arrived. */
@@ -242,6 +264,7 @@ class OrderController extends Controller
         abort_unless($order->customer_id === $request->user()->id, 404);
 
         $order = $this->workflow->locked($order, function (LocalOrder $fresh) use ($request) {
+            abort_if($fresh->isPickup(), 422, 'Pesanan ambil di toko diselesaikan kasir saat barang diambil.');
             abort_unless($fresh->status === 'shipped', 422, 'Hanya pesanan yang sedang dikirim yang bisa diselesaikan.');
 
             $this->workflow->transition($fresh, 'completed', 'customer', $request->user()->name, 'Pesanan diterima pembeli.');
@@ -252,7 +275,7 @@ class OrderController extends Controller
 
     protected function detail(LocalOrder $order): OrderResource
     {
-        $order->load(['items', 'returns.items.orderItem']);
+        $order->load(['items', 'returns.items.orderItem', 'branch']);
 
         $returnable = $order->returnableQuantities();
         $order->items->each(fn ($item) => $item->setAttribute('returnable_quantity', $returnable[$item->id]));

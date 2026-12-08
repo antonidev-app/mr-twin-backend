@@ -17,12 +17,15 @@ class OrderController extends Controller
     {
         $request->validate([
             'status' => ['nullable', Rule::in(self::STATUSES)],
+            'branch_id' => ['nullable', 'integer'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
 
         $orders = LocalOrder::query()
             ->with('customer')
             ->when($request->filled('status'), fn ($query) => $query->where('status', $request->string('status')))
+            ->when($request->filled('branch_id'), fn ($query) => $query->where('branch_id', $request->integer('branch_id')))
+            ->when(! $request->user()->isCentral(), fn ($query) => $query->where('branch_id', $request->user()->branch_id))
             ->latest()
             ->paginate($request->integer('per_page', 20));
 
@@ -39,12 +42,18 @@ class OrderController extends Controller
         $validated = $request->validate([
             'status' => ['required', Rule::in(self::STATUSES)],
             'note' => ['nullable', 'required_if:status,cancelled', 'string', 'max:500'],
-            'courier' => ['nullable', 'required_if:status,shipped', 'string', 'max:100'],
+            'courier' => [
+                'nullable',
+                Rule::requiredIf(fn () => $request->input('status') === 'shipped' && ! $order->isPickup()),
+                'string',
+                'max:100',
+            ],
             'tracking_number' => ['nullable', 'string', 'max:100'],
+            'pickup_code' => ['nullable', 'string', 'max:6'],
         ]);
 
         $order = $workflow->locked($order, function (LocalOrder $fresh) use ($request, $validated, $workflow) {
-            $shipping = $validated['status'] === 'shipped'
+            $shipping = $validated['status'] === 'shipped' && ! $fresh->isPickup()
                 ? ['courier' => $validated['courier'], 'tracking_number' => $validated['tracking_number'] ?? null]
                 : [];
 
@@ -58,13 +67,22 @@ class OrderController extends Controller
                 return;
             }
 
+            // The code proves the person at the counter is the buyer.
+            if ($fresh->isPickup() && $fresh->status === 'shipped' && $validated['status'] === 'completed') {
+                abort_unless(
+                    hash_equals((string) $fresh->pickup_code, (string) ($validated['pickup_code'] ?? '')),
+                    422,
+                    'Kode pengambilan salah.'
+                );
+            }
+
             $workflow->transition(
                 $fresh,
                 $validated['status'],
                 'admin',
                 $request->user()->name,
                 $validated['note'] ?? null,
-                $shipping ? [...$shipping, 'shipped_at' => now()] : [],
+                $validated['status'] === 'shipped' ? [...$shipping, 'shipped_at' => now()] : [],
             );
         });
 
@@ -102,6 +120,6 @@ class OrderController extends Controller
 
     protected function detail(LocalOrder $order): AdminOrderResource
     {
-        return new AdminOrderResource($order->load(['items', 'customer', 'statusHistories']));
+        return new AdminOrderResource($order->load(['items', 'customer', 'statusHistories', 'branch']));
     }
 }

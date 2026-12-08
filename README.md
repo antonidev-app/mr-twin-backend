@@ -114,11 +114,35 @@ Accurate is never written to, so storefront orders are held locally: **sellable 
 
 `php artisan orders:expire` cancels overdue unpaid orders. It is scheduled every minute, so `php artisan schedule:work` (or cron) must be running.
 
+## Branches
+
+A branch is an Accurate warehouse (Accurate's own "branch" also covers marketplace channels). `php artisan accurate:sync-branches [--sync]`, `POST /api/admin/branches/sync` or the hourly schedule copy warehouses into `branches` and refresh `branch_stocks` for the active ones. Accurate is only read.
+
+New branches start inactive; an admin activates them and fills address and location (`PUT /api/admin/branches/{branch}`). `branch_stocks` holds the physical quantity on hand, not reduced by orders. One branch takes about a minute (a few hundred requests). Queued runs are chained, one branch at a time, so emails on the same queue are not held up; a failed branch is logged in `sync_logs`, keeps its old stock and does not stop the rest. When more than one queue worker runs, raise `DB_QUEUE_RETRY_AFTER` above 900.
+
+**Selling by branch.** `GET /api/catalog/branches` lists active branches that have a stock copy; catalog endpoints accept `branch_id`. Once such a branch exists, checkout requires `branch_id`. Sellable at a branch is the smaller of (Accurate's total − all held units) and (units in the branch − units held for that branch). The catalog uses the hourly copy; checkout reads the branch's warehouse live.
+
+Mark an order as entered into Accurate only after its sales invoice or delivery order: a sales order alone does not move warehouse stock. The catalog may overstate a branch until its next sync; checkout still refuses.
+
+Shipping rates are per zone and do not depend on the branch.
+
 ## Shipping
 
 Admins manage flat rates per zone (`/api/admin/shipping-zones`); the storefront lists the active ones (`GET /api/catalog/shipping-zones`). Checkout requires `shipping_zone_id` once any zone is active, and copies the name and rate onto the order. With no zones, shipping is free.
 
 Moving an order to `shipped` requires `courier`; `tracking_number` is optional (own delivery has none). Send `shipped` again to correct either. The customer closes the order with `POST /api/orders/{order}/complete`.
+
+## Store pickup
+
+Checkout with `fulfillment_method: "pickup"` needs a `branch_id` and no address or shipping zone; shipping is free. For such an order the status `shipped` means "ready at the branch" and needs no courier.
+
+The buyer sees a 6-digit `pickup_code` once paid. An admin can only complete a ready order by sending that code (`{"status": "completed", "pickup_code": "123456"}`); admin responses never include it, and the buyer cannot complete the order themselves. A ready order that is never collected can be cancelled.
+
+## Backoffice accounts
+
+A user without `branch_id` is a central admin with full access (all accounts that existed before this). One with a branch is branch staff: only `orders` and `returns` of that branch, plus `me` and `logout`; other branches answer 404 and everything else 403. New admin routes go inside the `central` group in `routes/api.php`.
+
+Central admins manage accounts at `/api/admin/users` and cannot delete themselves or give themselves a branch.
 
 ## Returns
 

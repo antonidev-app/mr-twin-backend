@@ -17,6 +17,12 @@ Status pesanan kamu sekarang: **{{ $statusLabel }}**.
 Ongkos kirim ({{ $order->shipping_zone_name }}): Rp {{ number_format($order->shipping_cost, 0, ',', '.') }}
 @endif
 
+@if ($order->status === 'shipped' && $order->isPickup())
+Silakan ambil di **{{ $order->branch_name }}**@if ($order->branch?->address), {{ $order->branch->address }}@endif.
+
+Tunjukkan kode pengambilan **{{ $order->pickup_code }}** kepada kasir.
+@endif
+
 @if ($order->status === 'shipped' && $order->courier)
 Dikirim via **{{ $order->courier }}**@if ($order->tracking_number), nomor resi **{{ $order->tracking_number }}**@endif.
 @endif

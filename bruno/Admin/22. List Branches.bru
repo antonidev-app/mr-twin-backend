@@ -1,0 +1,19 @@
+meta {
+  name: 22. List Branches
+  type: http
+  seq: 22
+}
+
+get {
+  url: {{base_url}}/api/admin/branches
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{admin_token}}
+}
+
+docs {
+  Warehouses still active in Accurate, with the number of items in stock.
+}

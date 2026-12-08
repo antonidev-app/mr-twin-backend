@@ -3,6 +3,7 @@
 use App\Jobs\SyncAccurateCategoriesJob;
 use App\Jobs\SyncAccurateItemPricesJob;
 use App\Jobs\SyncAccurateItemsJob;
+use App\Jobs\SyncAccurateWarehousesJob;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
@@ -22,3 +23,7 @@ Schedule::job(new SyncAccurateItemsJob)->everyThirtyMinutes()->withoutOverlappin
 // Price tiers only exist in item/detail.do (one slow call per item), so they are
 // pulled in the background, most important items first, instead of on page view.
 Schedule::job(new SyncAccurateItemPricesJob)->everyThirtyMinutes()->withoutOverlapping()->onOneServer();
+
+// Warehouses, then stock per active branch. Hourly: each branch costs a few
+// hundred requests.
+Schedule::job(new SyncAccurateWarehousesJob)->hourly()->withoutOverlapping()->onOneServer();

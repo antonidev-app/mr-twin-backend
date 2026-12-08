@@ -4,9 +4,11 @@ namespace App\Http\Controllers\Catalog;
 
 use App\Http\Controllers\Controller;
 use App\Http\Resources\ProductResource;
+use App\Models\Branch;
 use App\Models\ProductDisplay;
 use App\Models\ShippingZone;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class ProductController extends Controller
 {
@@ -24,7 +26,7 @@ class ProductController extends Controller
         ]);
 
         $products = ProductDisplay::query()
-            ->with(self::productRelations())
+            ->with(self::productRelations(self::branchId($request)))
             ->where('is_published', true)
             ->when($validated['display_category'] ?? null, fn ($q, $v) => $q->where('display_category', $v))
             ->when($validated['brand'] ?? null, fn ($q, $v) => $q->where('brand', $v))
@@ -47,14 +49,14 @@ class ProductController extends Controller
         return ProductResource::collection($products);
     }
 
-    public function show(ProductDisplay $product)
+    public function show(Request $request, ProductDisplay $product)
     {
         abort_unless($product->is_published, 404);
 
-        return new ProductResource($product->load(self::productRelations()));
+        return new ProductResource($product->load(self::productRelations(self::branchId($request))));
     }
 
-    public function related(ProductDisplay $product)
+    public function related(Request $request, ProductDisplay $product)
     {
         abort_unless($product->is_published, 404);
 
@@ -63,7 +65,7 @@ class ProductController extends Controller
         }
 
         $related = ProductDisplay::query()
-            ->with(self::productRelations())
+            ->with(self::productRelations(self::branchId($request)))
             ->where('is_published', true)
             ->where('display_category', $product->display_category)
             ->where('id', '!=', $product->id)
@@ -74,6 +76,14 @@ class ProductController extends Controller
         return ProductResource::collection($related);
     }
 
+    public function branches()
+    {
+        $branches = Branch::sellingOnline()->orderBy('city')->orderBy('name')
+            ->get(['id', 'name', 'address', 'city', 'phone', 'latitude', 'longitude']);
+
+        return response()->json(['data' => $branches]);
+    }
+
     public function shippingZones()
     {
         $zones = ShippingZone::where('is_active', true)->orderBy('name')->get(['id', 'name', 'rate']);
@@ -81,9 +91,23 @@ class ProductController extends Controller
         return response()->json(['data' => $zones]);
     }
 
-    protected static function productRelations(): array
+    /** The branch whose stock the visitor wants to see, if any. */
+    protected static function branchId(Request $request): ?int
     {
-        return ['item' => fn ($q) => $q->withReservedQuantity(), 'item.tierPrices.priceCategory'];
+        $validated = $request->validate([
+            'branch_id' => ['nullable', 'integer', Rule::exists('branches', 'id')->where('is_active', true)],
+        ]);
+
+        return isset($validated['branch_id']) ? (int) $validated['branch_id'] : null;
+    }
+
+    protected static function productRelations(?int $branchId = null): array
+    {
+        return [
+            'item' => fn ($q) => $q->withReservedQuantity()
+                ->when($branchId, fn ($q) => $q->withBranchStock($branchId)),
+            'item.tierPrices.priceCategory',
+        ];
     }
 
     /**

@@ -21,6 +21,8 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'customer' => \App\Http\Middleware\EnsureCustomer::class,
             'admin' => \App\Http\Middleware\EnsureAdmin::class,
+            'central' => \App\Http\Middleware\EnsureCentralAdmin::class,
+            'own.branch' => \App\Http\Middleware\EnsureOwnBranch::class,
             'optional.customer' => \App\Http\Middleware\ResolveOptionalCustomer::class,
         ]);
     })
