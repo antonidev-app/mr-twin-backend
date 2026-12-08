@@ -10,6 +10,7 @@ use App\Models\SyncedCategory;
 use App\Models\SyncedItem;
 use App\Models\SyncedPriceCategory;
 use App\Models\SyncLog;
+use Illuminate\Http\Request;
 
 class SyncController extends Controller
 {
@@ -34,9 +35,21 @@ class SyncController extends Controller
         return response()->json(['message' => 'Sync price category dijadwalkan.']);
     }
 
-    public function logs()
+    public function logs(Request $request)
     {
-        return response()->json(SyncLog::query()->latest('started_at')->paginate(20));
+        $request->validate([
+            'type' => ['nullable', 'string', 'max:50'],
+            'status' => ['nullable', 'string', 'max:20'],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+        ]);
+
+        return response()->json(
+            SyncLog::query()
+                ->when($request->filled('type'), fn ($query) => $query->where('type', $request->string('type')))
+                ->when($request->filled('status'), fn ($query) => $query->where('status', $request->string('status')))
+                ->latest('started_at')
+                ->paginate($request->integer('per_page', 10))
+        );
     }
 
     public function status()

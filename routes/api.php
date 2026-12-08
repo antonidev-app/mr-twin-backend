@@ -6,6 +6,7 @@ use App\Http\Controllers\Admin\CategorySuggestionController as AdminCategorySugg
 use App\Http\Controllers\Admin\BannerController as AdminBannerController;
 use App\Http\Controllers\Admin\BranchController as AdminBranchController;
 use App\Http\Controllers\Admin\CustomerController as AdminCustomerController;
+use App\Http\Controllers\Admin\DashboardController as AdminDashboardController;
 use App\Http\Controllers\Admin\OrderController as AdminOrderController;
 use App\Http\Controllers\Admin\OrderReturnController as AdminOrderReturnController;
 use App\Http\Controllers\Admin\PriceCategoryController as AdminPriceCategoryController;
@@ -103,9 +104,12 @@ Route::prefix('admin')->group(function () {
 
         // Everything else is for central admins. New admin routes belong here.
         Route::middleware('central')->group(function () {
+            Route::get('dashboard', AdminDashboardController::class);
+
             Route::prefix('users')->group(function () {
                 Route::get('/', [AdminUserController::class, 'index']);
                 Route::post('/', [AdminUserController::class, 'store']);
+                Route::get('{user}', [AdminUserController::class, 'show']);
                 Route::put('{user}', [AdminUserController::class, 'update']);
                 Route::delete('{user}', [AdminUserController::class, 'destroy']);
             });
@@ -133,6 +137,7 @@ Route::prefix('admin')->group(function () {
 
             Route::prefix('customers')->group(function () {
                 Route::get('/', [AdminCustomerController::class, 'index']);
+                Route::get('{customer}', [AdminCustomerController::class, 'show']);
                 Route::put('{customer}', [AdminCustomerController::class, 'update']);
             });
 
@@ -153,12 +158,14 @@ Route::prefix('admin')->group(function () {
             Route::prefix('branches')->group(function () {
                 Route::get('/', [AdminBranchController::class, 'index']);
                 Route::post('sync', [AdminBranchController::class, 'sync'])->middleware('throttle:2,1');
+                Route::get('{branch}', [AdminBranchController::class, 'show']);
                 Route::put('{branch}', [AdminBranchController::class, 'update']);
             });
 
             Route::prefix('shipping-zones')->group(function () {
                 Route::get('/', [AdminShippingZoneController::class, 'index']);
                 Route::post('/', [AdminShippingZoneController::class, 'store']);
+                Route::get('{zone}', [AdminShippingZoneController::class, 'show']);
                 Route::put('{zone}', [AdminShippingZoneController::class, 'update']);
                 Route::delete('{zone}', [AdminShippingZoneController::class, 'destroy']);
             });

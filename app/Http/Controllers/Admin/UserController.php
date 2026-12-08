@@ -18,6 +18,11 @@ class UserController extends Controller
         ]);
     }
 
+    public function show(User $user)
+    {
+        return response()->json(['data' => $user->load('branch')->toAccount()]);
+    }
+
     public function store(Request $request)
     {
         $user = User::create($this->validated($request));

@@ -20,6 +20,11 @@ class BranchController extends Controller
         ]);
     }
 
+    public function show(Branch $branch)
+    {
+        return response()->json(['data' => $branch->loadCount('stocks as stocked_items')]);
+    }
+
     public function update(Request $request, Branch $branch)
     {
         $data = $request->validate([

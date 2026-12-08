@@ -6,6 +6,7 @@ use App\Models\Branch;
 use App\Models\Customer;
 use App\Models\LocalOrder;
 use App\Models\OrderReturn;
+use App\Models\ShippingZone;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
@@ -90,6 +91,41 @@ class BranchStaffTest extends TestCase
 
         $this->as($this->central)->getJson('/api/admin/orders')->assertJsonCount(3, 'data');
         $this->as($this->central)->getJson('/api/admin/returns')->assertJsonCount(2, 'data');
+    }
+
+    public function test_searching_orders_and_returns_stays_inside_the_branch(): void
+    {
+        $mine = $this->order($this->own);
+        $theirs = $this->order($this->other);
+        $this->returnFor($mine);
+        $this->returnFor($theirs);
+
+        // Matches by number or customer, and never reaches another branch.
+        foreach ([$theirs->order_number, $theirs->customer->email] as $term) {
+            $this->as($this->staff)->getJson('/api/admin/orders?q='.urlencode($term))->assertOk()->assertJsonCount(0, 'data');
+            $this->as($this->central)->getJson('/api/admin/orders?q='.urlencode($term))->assertJsonCount(1, 'data');
+        }
+        foreach (["RET-{$theirs->id}", $theirs->order_number, $theirs->customer->name] as $term) {
+            $this->as($this->staff)->getJson('/api/admin/returns?q='.urlencode($term))->assertOk()->assertJsonCount(0, 'data');
+            $this->as($this->central)->getJson('/api/admin/returns?q='.urlencode($term))->assertJsonCount(1, 'data');
+        }
+    }
+
+    public function test_central_admins_can_load_a_single_record_for_editing(): void
+    {
+        $customer = Customer::factory()->create();
+        $zone = ShippingZone::create(['name' => 'Jakarta', 'rate' => 10000]);
+        $urls = [
+            "/api/admin/users/{$this->staff->id}" => $this->staff->id,
+            "/api/admin/customers/{$customer->id}" => $customer->id,
+            "/api/admin/branches/{$this->own->id}" => $this->own->id,
+            "/api/admin/shipping-zones/{$zone->id}" => $zone->id,
+        ];
+
+        foreach ($urls as $url => $id) {
+            $this->as($this->central)->getJson($url)->assertOk()->assertJsonPath('data.id', $id);
+            $this->as($this->staff)->getJson($url)->assertForbidden();
+        }
     }
 
     public function test_staff_cannot_open_or_change_another_branchs_order_or_return(): void
