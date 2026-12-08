@@ -27,6 +27,7 @@ class AdminOrderResource extends JsonResource
             'branch_name' => $this->branch_name,
             // Sender details for the delivery note.
             'branch' => $this->whenLoaded('branch', fn () => $this->branch?->only(['id', 'name', 'address', 'city', 'phone'])),
+            'seller' => config('store'),
             'company_name' => $this->company_name,
             'tax_id' => $this->tax_id,
             'shipping_zone_name' => $this->shipping_zone_name,
