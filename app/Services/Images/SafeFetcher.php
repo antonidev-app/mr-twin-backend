@@ -41,7 +41,7 @@ class SafeFetcher
      */
     public function __construct(protected ?Closure $resolver = null) {}
 
-    public function fetchImage(string $url): FetchedImage
+    public function fetchImage(string $url, int $minSide = self::MIN_IMAGE_SIDE): FetchedImage
     {
         $result = $this->get($url, self::MAX_IMAGE_BYTES, 'image/*');
 
@@ -51,8 +51,8 @@ class SafeFetcher
         }
 
         [$width, $height] = $info;
-        if (min($width, $height) < self::MIN_IMAGE_SIDE) {
-            throw new ImageFetchException('Resolusi gambar terlalu kecil (minimal '.self::MIN_IMAGE_SIDE.' px).');
+        if (min($width, $height) < $minSide) {
+            throw new ImageFetchException("Resolusi gambar terlalu kecil (minimal {$minSide} px).");
         }
 
         [$mime, $extension] = self::IMAGE_TYPES[$info[2]];

@@ -21,6 +21,16 @@ class ProductDisplay extends Model
         ];
     }
 
+    protected static function booted(): void
+    {
+        // Every way of saving a product goes through the brand list.
+        static::saving(function (ProductDisplay $product) {
+            if ($product->isDirty('brand')) {
+                $product->brand = Brand::canonical($product->brand);
+            }
+        });
+    }
+
     public function item()
     {
         return $this->belongsTo(SyncedItem::class, 'item_id');

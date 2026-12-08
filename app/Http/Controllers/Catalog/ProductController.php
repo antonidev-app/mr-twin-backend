@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Catalog;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\ProductResource;
 use App\Models\Branch;
+use App\Models\Brand;
 use App\Models\ProductDisplay;
 use App\Models\ShippingZone;
 use Illuminate\Http\Request;
@@ -125,6 +126,21 @@ class ProductController extends Controller
                 $q->whereNull('price_override')->whereHas('item', fn ($q) => $q->where('unit_price', $operator, $value));
             });
         });
+    }
+
+    /** Brands a shopper can actually filter by. */
+    public function brands()
+    {
+        $published = fn ($query) => $query->where('is_published', true);
+
+        return response()->json([
+            'data' => Brand::query()
+                ->whereHas('products', $published)
+                ->withCount(['products' => $published])
+                ->orderBy('name')
+                ->get()
+                ->map(fn (Brand $brand) => $brand->only('id', 'name', 'logo', 'products_count')),
+        ]);
     }
 
     public function categories()

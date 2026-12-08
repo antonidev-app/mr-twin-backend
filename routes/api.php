@@ -5,6 +5,7 @@ use App\Http\Controllers\Admin\AuthController as AdminAuthController;
 use App\Http\Controllers\Admin\CategorySuggestionController as AdminCategorySuggestionController;
 use App\Http\Controllers\Admin\BannerController as AdminBannerController;
 use App\Http\Controllers\Admin\BranchController as AdminBranchController;
+use App\Http\Controllers\Admin\BrandController as AdminBrandController;
 use App\Http\Controllers\Admin\CustomerController as AdminCustomerController;
 use App\Http\Controllers\Admin\DashboardController as AdminDashboardController;
 use App\Http\Controllers\Admin\OrderController as AdminOrderController;
@@ -34,6 +35,7 @@ Route::prefix('catalog')->middleware('optional.customer')->group(function () {
     Route::get('products/{product}/related', [ProductController::class, 'related']);
     Route::get('categories', [ProductController::class, 'categories']);
     Route::get('banners', [BannerController::class, 'index']);
+    Route::get('brands', [ProductController::class, 'brands']);
     Route::get('shipping-zones', [ProductController::class, 'shippingZones']);
     Route::get('branches', [ProductController::class, 'branches']);
 });
@@ -155,6 +157,18 @@ Route::prefix('admin')->group(function () {
                 Route::delete('{item}/images', [AdminProductController::class, 'deleteImage']);
             });
 
+            Route::prefix('brands')->group(function () {
+                Route::get('/', [AdminBrandController::class, 'index']);
+                Route::get('names', [AdminBrandController::class, 'names']);
+                // Throttled: saving may download a logo from a pasted link.
+                Route::post('/', [AdminBrandController::class, 'store'])->middleware('throttle:30,1');
+                Route::get('{brand}', [AdminBrandController::class, 'show'])->whereNumber('brand');
+                // POST, not PUT: PHP only parses multipart bodies on POST.
+                Route::post('{brand}', [AdminBrandController::class, 'update'])->whereNumber('brand')
+                    ->middleware('throttle:30,1');
+                Route::delete('{brand}', [AdminBrandController::class, 'destroy'])->whereNumber('brand');
+            });
+
             Route::prefix('branches')->group(function () {
                 Route::get('/', [AdminBranchController::class, 'index']);
                 Route::post('sync', [AdminBranchController::class, 'sync'])->middleware('throttle:2,1');
@@ -174,10 +188,9 @@ Route::prefix('admin')->group(function () {
                 Route::get('/', [AdminBannerController::class, 'index']);
                 Route::get('{banner}', [AdminBannerController::class, 'show']);
                 Route::post('/', [AdminBannerController::class, 'store']);
-                // Multipart PUT can't be parsed by PHP directly, so the client
-                // sends POST with a spoofed `_method=PUT` field (Laravel's
-                // standard fix — see MethodOverride middleware).
-                Route::post('{banner}', [AdminBannerController::class, 'update']);
+                // PHP only parses multipart bodies on POST, so the client sends POST
+                // with `_method=PUT`, which Laravel then routes as a PUT.
+                Route::put('{banner}', [AdminBannerController::class, 'update']);
                 Route::delete('{banner}', [AdminBannerController::class, 'destroy']);
             });
         });
