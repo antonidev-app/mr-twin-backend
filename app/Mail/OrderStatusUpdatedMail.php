@@ -39,7 +39,7 @@ class OrderStatusUpdatedMail extends Mailable implements ShouldQueue
         return match ($this->order->status) {
             'pending' => 'Menunggu diproses',
             'processing' => 'Sedang diproses',
-            'shipped' => 'Telah dikirim',
+            'shipped' => $this->order->isPickup() ? 'Siap diambil' : 'Telah dikirim',
             'completed' => 'Selesai',
             'cancelled' => 'Dibatalkan',
             default => $this->order->status,

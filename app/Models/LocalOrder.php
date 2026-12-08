@@ -28,6 +28,12 @@ class LocalOrder extends Model
         return $this->expires_at !== null && $this->expires_at->isPast();
     }
 
+    /** For these, `shipped` means "ready at the branch". */
+    public function isPickup(): bool
+    {
+        return $this->fulfillment_method === 'pickup';
+    }
+
     /** @return list<string> */
     public function allowedNextStatuses(): array
     {
@@ -36,7 +42,8 @@ class LocalOrder extends Model
         return match ($this->status) {
             'pending' => $paid ? ['processing', 'cancelled'] : ['cancelled'],
             'processing' => $paid ? ['shipped', 'cancelled'] : ['cancelled'],
-            'shipped' => ['completed'],
+            // A parcel on its way can't be called back; one waiting on the shelf can.
+            'shipped' => $this->isPickup() ? ['completed', 'cancelled'] : ['completed'],
             // Only for a payment that arrived after the order was closed.
             'cancelled' => $paid ? ['processing'] : [],
             default => [],

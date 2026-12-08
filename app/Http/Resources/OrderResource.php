@@ -22,7 +22,12 @@ class OrderResource extends JsonResource
             'shipping_name' => $this->shipping_name,
             'shipping_phone' => $this->shipping_phone,
             'shipping_address' => $this->shipping_address,
+            'fulfillment_method' => $this->fulfillment_method,
+            'pickup_code' => $this->payment_status === 'paid' && in_array($this->status, ['pending', 'processing', 'shipped'], true)
+                ? $this->pickup_code
+                : null,
             'branch_name' => $this->branch_name,
+            'branch' => $this->whenLoaded('branch', fn () => $this->branch?->only(['name', 'address', 'city', 'phone'])),
             'company_name' => $this->company_name,
             'tax_id' => $this->tax_id,
             'shipping_zone_name' => $this->shipping_zone_name,

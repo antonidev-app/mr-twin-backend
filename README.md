@@ -132,6 +132,12 @@ Admins manage flat rates per zone (`/api/admin/shipping-zones`); the storefront 
 
 Moving an order to `shipped` requires `courier`; `tracking_number` is optional (own delivery has none). Send `shipped` again to correct either. The customer closes the order with `POST /api/orders/{order}/complete`.
 
+## Store pickup
+
+Checkout with `fulfillment_method: "pickup"` needs a `branch_id` and no address or shipping zone; shipping is free. For such an order the status `shipped` means "ready at the branch" and needs no courier.
+
+The buyer sees a 6-digit `pickup_code` once paid. An admin can only complete a ready order by sending that code (`{"status": "completed", "pickup_code": "123456"}`); admin responses never include it, and the buyer cannot complete the order themselves. A ready order that is never collected can be cancelled.
+
 ## Returns
 
 A buyer can file a return for a `completed` order within 7 days of `completed_at` (`POST /api/orders/{order}/returns`, multipart): reason `damaged`, `wrong_item` or `not_as_described`, quantities per order item, and 1–3 photos of at most 2 MB. Photos are stored on the private `local` disk and served through 30-minute signed links.
