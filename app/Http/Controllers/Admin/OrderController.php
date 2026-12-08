@@ -25,6 +25,7 @@ class OrderController extends Controller
             ->with('customer')
             ->when($request->filled('status'), fn ($query) => $query->where('status', $request->string('status')))
             ->when($request->filled('branch_id'), fn ($query) => $query->where('branch_id', $request->integer('branch_id')))
+            ->when(! $request->user()->isCentral(), fn ($query) => $query->where('branch_id', $request->user()->branch_id))
             ->latest()
             ->paginate($request->integer('per_page', 20));
 

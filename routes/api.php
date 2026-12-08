@@ -12,6 +12,7 @@ use App\Http\Controllers\Admin\PriceCategoryController as AdminPriceCategoryCont
 use App\Http\Controllers\Admin\ProductController as AdminProductController;
 use App\Http\Controllers\Admin\ShippingZoneController as AdminShippingZoneController;
 use App\Http\Controllers\Admin\SyncController as AdminSyncController;
+use App\Http\Controllers\Admin\UserController as AdminUserController;
 use App\Http\Controllers\Auth\CustomerAuthController;
 use App\Http\Controllers\Auth\CustomerPasswordController;
 use App\Http\Controllers\Catalog\BannerController;
@@ -80,84 +81,98 @@ Route::prefix('admin')->group(function () {
     Route::post('login', [AdminAuthController::class, 'login'])->middleware('throttle:login');
 
     Route::middleware(['auth:sanctum', 'admin'])->group(function () {
+        Route::get('me', [AdminAuthController::class, 'me']);
         Route::post('logout', [AdminAuthController::class, 'logout']);
 
-        // connect/callback stay unauthenticated in routes/web.php — they're
-        // full-page browser redirects that can't carry a Bearer token, and
-        // the real gate is Accurate's own login. These three, which read or
-        // change connection state, are the ones that actually need admin auth.
-        Route::prefix('accurate')->group(function () {
-            Route::get('databases', [AccurateConnectionController::class, 'listDatabases']);
-            Route::post('databases/select', [AccurateConnectionController::class, 'selectDatabase']);
-            Route::get('status', [AccurateConnectionController::class, 'status']);
+        // The only part branch staff reach, limited to their own branch.
+        Route::middleware('own.branch')->group(function () {
+            Route::prefix('orders')->group(function () {
+                Route::get('/', [AdminOrderController::class, 'index']);
+                Route::get('{order}', [AdminOrderController::class, 'show']);
+                Route::patch('{order}', [AdminOrderController::class, 'update']);
+                Route::put('{order}/accurate-recorded', [AdminOrderController::class, 'accurateRecorded']);
+            });
+
+            Route::prefix('returns')->group(function () {
+                Route::get('/', [AdminOrderReturnController::class, 'index']);
+                Route::get('{return}', [AdminOrderReturnController::class, 'show']);
+                Route::patch('{return}', [AdminOrderReturnController::class, 'update']);
+                Route::put('{return}/refund', [AdminOrderReturnController::class, 'refund']);
+            });
         });
 
-        Route::prefix('sync')->group(function () {
-            Route::post('items', [AdminSyncController::class, 'syncItems']);
-            Route::post('categories', [AdminSyncController::class, 'syncCategories']);
-            Route::post('price-categories', [AdminSyncController::class, 'syncPriceCategories']);
-            Route::get('logs', [AdminSyncController::class, 'logs']);
-            Route::get('status', [AdminSyncController::class, 'status']);
-        });
+        // Everything else is for central admins. New admin routes belong here.
+        Route::middleware('central')->group(function () {
+            Route::prefix('users')->group(function () {
+                Route::get('/', [AdminUserController::class, 'index']);
+                Route::post('/', [AdminUserController::class, 'store']);
+                Route::put('{user}', [AdminUserController::class, 'update']);
+                Route::delete('{user}', [AdminUserController::class, 'destroy']);
+            });
 
-        Route::get('price-categories', [AdminPriceCategoryController::class, 'index']);
-        Route::get('categories/suggest', [AdminCategorySuggestionController::class, 'index']);
+            // connect/callback stay unauthenticated in routes/web.php — they're
+            // full-page browser redirects that can't carry a Bearer token, and
+            // the real gate is Accurate's own login. These three, which read or
+            // change connection state, are the ones that actually need admin auth.
+            Route::prefix('accurate')->group(function () {
+                Route::get('databases', [AccurateConnectionController::class, 'listDatabases']);
+                Route::post('databases/select', [AccurateConnectionController::class, 'selectDatabase']);
+                Route::get('status', [AccurateConnectionController::class, 'status']);
+            });
 
-        Route::prefix('customers')->group(function () {
-            Route::get('/', [AdminCustomerController::class, 'index']);
-            Route::put('{customer}', [AdminCustomerController::class, 'update']);
-        });
+            Route::prefix('sync')->group(function () {
+                Route::post('items', [AdminSyncController::class, 'syncItems']);
+                Route::post('categories', [AdminSyncController::class, 'syncCategories']);
+                Route::post('price-categories', [AdminSyncController::class, 'syncPriceCategories']);
+                Route::get('logs', [AdminSyncController::class, 'logs']);
+                Route::get('status', [AdminSyncController::class, 'status']);
+            });
 
-        Route::prefix('products')->group(function () {
-            Route::get('/', [AdminProductController::class, 'index']);
-            Route::get('{item}', [AdminProductController::class, 'show']);
-            Route::put('{item}', [AdminProductController::class, 'update']);
-            Route::post('{item}/ai-draft', [AdminProductController::class, 'aiDraft']);
-            Route::post('{item}/images', [AdminProductController::class, 'uploadImage']);
-            // Each suggestion call costs an OpenAI web-search run, so it's throttled harder.
-            Route::post('{item}/image-suggestions', [AdminProductController::class, 'suggestImages'])
-                ->middleware('throttle:6,1');
-            Route::post('{item}/images/import', [AdminProductController::class, 'importImage'])
-                ->middleware('throttle:30,1');
-            Route::delete('{item}/images', [AdminProductController::class, 'deleteImage']);
-        });
+            Route::get('price-categories', [AdminPriceCategoryController::class, 'index']);
+            Route::get('categories/suggest', [AdminCategorySuggestionController::class, 'index']);
 
-        Route::prefix('orders')->group(function () {
-            Route::get('/', [AdminOrderController::class, 'index']);
-            Route::get('{order}', [AdminOrderController::class, 'show']);
-            Route::patch('{order}', [AdminOrderController::class, 'update']);
-            Route::put('{order}/accurate-recorded', [AdminOrderController::class, 'accurateRecorded']);
-        });
+            Route::prefix('customers')->group(function () {
+                Route::get('/', [AdminCustomerController::class, 'index']);
+                Route::put('{customer}', [AdminCustomerController::class, 'update']);
+            });
 
-        Route::prefix('returns')->group(function () {
-            Route::get('/', [AdminOrderReturnController::class, 'index']);
-            Route::get('{return}', [AdminOrderReturnController::class, 'show']);
-            Route::patch('{return}', [AdminOrderReturnController::class, 'update']);
-            Route::put('{return}/refund', [AdminOrderReturnController::class, 'refund']);
-        });
+            Route::prefix('products')->group(function () {
+                Route::get('/', [AdminProductController::class, 'index']);
+                Route::get('{item}', [AdminProductController::class, 'show']);
+                Route::put('{item}', [AdminProductController::class, 'update']);
+                Route::post('{item}/ai-draft', [AdminProductController::class, 'aiDraft']);
+                Route::post('{item}/images', [AdminProductController::class, 'uploadImage']);
+                // Each suggestion call costs an OpenAI web-search run, so it's throttled harder.
+                Route::post('{item}/image-suggestions', [AdminProductController::class, 'suggestImages'])
+                    ->middleware('throttle:6,1');
+                Route::post('{item}/images/import', [AdminProductController::class, 'importImage'])
+                    ->middleware('throttle:30,1');
+                Route::delete('{item}/images', [AdminProductController::class, 'deleteImage']);
+            });
 
-        Route::prefix('branches')->group(function () {
-            Route::get('/', [AdminBranchController::class, 'index']);
-            Route::post('sync', [AdminBranchController::class, 'sync'])->middleware('throttle:2,1');
-            Route::put('{branch}', [AdminBranchController::class, 'update']);
-        });
+            Route::prefix('branches')->group(function () {
+                Route::get('/', [AdminBranchController::class, 'index']);
+                Route::post('sync', [AdminBranchController::class, 'sync'])->middleware('throttle:2,1');
+                Route::put('{branch}', [AdminBranchController::class, 'update']);
+            });
 
-        Route::prefix('shipping-zones')->group(function () {
-            Route::get('/', [AdminShippingZoneController::class, 'index']);
-            Route::post('/', [AdminShippingZoneController::class, 'store']);
-            Route::put('{zone}', [AdminShippingZoneController::class, 'update']);
-            Route::delete('{zone}', [AdminShippingZoneController::class, 'destroy']);
-        });
+            Route::prefix('shipping-zones')->group(function () {
+                Route::get('/', [AdminShippingZoneController::class, 'index']);
+                Route::post('/', [AdminShippingZoneController::class, 'store']);
+                Route::put('{zone}', [AdminShippingZoneController::class, 'update']);
+                Route::delete('{zone}', [AdminShippingZoneController::class, 'destroy']);
+            });
 
-        Route::prefix('banners')->group(function () {
-            Route::get('/', [AdminBannerController::class, 'index']);
-            Route::get('{banner}', [AdminBannerController::class, 'show']);
-            Route::post('/', [AdminBannerController::class, 'store']);
-            // Multipart PUT can't be parsed by PHP directly, so the client
-            // sends POST with a spoofed `_method=PUT` field (Laravel's
-            // standard fix — see MethodOverride middleware).
-            Route::post('{banner}', [AdminBannerController::class, 'update']);
-            Route::delete('{banner}', [AdminBannerController::class, 'destroy']);
+            Route::prefix('banners')->group(function () {
+                Route::get('/', [AdminBannerController::class, 'index']);
+                Route::get('{banner}', [AdminBannerController::class, 'show']);
+                Route::post('/', [AdminBannerController::class, 'store']);
+                // Multipart PUT can't be parsed by PHP directly, so the client
+                // sends POST with a spoofed `_method=PUT` field (Laravel's
+                // standard fix — see MethodOverride middleware).
+                Route::post('{banner}', [AdminBannerController::class, 'update']);
+                Route::delete('{banner}', [AdminBannerController::class, 'destroy']);
+            });
         });
     });
 });

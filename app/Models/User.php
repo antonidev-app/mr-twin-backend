@@ -23,6 +23,7 @@ class User extends Authenticatable
         'name',
         'email',
         'password',
+        'branch_id',
     ];
 
     /**
@@ -34,6 +35,28 @@ class User extends Authenticatable
         'password',
         'remember_token',
     ];
+
+    public function branch()
+    {
+        return $this->belongsTo(Branch::class);
+    }
+
+    /** Central admins see every branch; the rest are staff of one. */
+    public function isCentral(): bool
+    {
+        return $this->branch_id === null;
+    }
+
+    /** What the backoffice gets to know about an account. */
+    public function toAccount(): array
+    {
+        return [
+            'id' => $this->id,
+            'name' => $this->name,
+            'email' => $this->email,
+            'branch' => $this->branch?->only(['id', 'name']),
+        ];
+    }
 
     /**
      * Get the attributes that should be cast.

@@ -138,6 +138,12 @@ Checkout with `fulfillment_method: "pickup"` needs a `branch_id` and no address 
 
 The buyer sees a 6-digit `pickup_code` once paid. An admin can only complete a ready order by sending that code (`{"status": "completed", "pickup_code": "123456"}`); admin responses never include it, and the buyer cannot complete the order themselves. A ready order that is never collected can be cancelled.
 
+## Backoffice accounts
+
+A user without `branch_id` is a central admin with full access (all accounts that existed before this). One with a branch is branch staff: only `orders` and `returns` of that branch, plus `me` and `logout`; other branches answer 404 and everything else 403. New admin routes go inside the `central` group in `routes/api.php`.
+
+Central admins manage accounts at `/api/admin/users` and cannot delete themselves or give themselves a branch.
+
 ## Returns
 
 A buyer can file a return for a `completed` order within 7 days of `completed_at` (`POST /api/orders/{order}/returns`, multipart): reason `damaged`, `wrong_item` or `not_as_described`, quantities per order item, and 1–3 photos of at most 2 MB. Photos are stored on the private `local` disk and served through 30-minute signed links.

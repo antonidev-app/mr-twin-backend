@@ -28,6 +28,10 @@ class OrderReturnController extends Controller
             OrderReturn::query()
                 ->with(['items.orderItem', 'order.customer'])
                 ->when($request->filled('status'), fn ($q) => $q->where('status', $request->string('status')))
+                ->when(! $request->user()->isCentral(), fn ($q) => $q->whereHas(
+                    'order',
+                    fn ($order) => $order->where('branch_id', $request->user()->branch_id),
+                ))
                 ->latest('id')
                 ->paginate(20)
         );

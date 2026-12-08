@@ -1,0 +1,28 @@
+meta {
+  name: 26. Create User
+  type: http
+  seq: 26
+}
+
+post {
+  url: {{base_url}}/api/admin/users
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{admin_token}}
+}
+
+body:json {
+  {
+    "name": "Kasir",
+    "email": "kasir@example.com",
+    "password": "ganti-password-ini",
+    "branch_id": 1
+  }
+}
+
+docs {
+  `branch_id` null creates a central admin.
+}

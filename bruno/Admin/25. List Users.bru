@@ -1,0 +1,19 @@
+meta {
+  name: 25. List Users
+  type: http
+  seq: 25
+}
+
+get {
+  url: {{base_url}}/api/admin/users
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{admin_token}}
+}
+
+docs {
+  Backoffice accounts. Central admins only.
+}
