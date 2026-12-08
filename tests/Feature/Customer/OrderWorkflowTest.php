@@ -94,6 +94,17 @@ class OrderWorkflowTest extends OrderTestCase
         $this->actingAs($paid->customer, 'sanctum')->postJson("/api/orders/{$paid->id}/cancel")->assertStatus(422);
     }
 
+    public function test_order_detail_names_the_seller_for_the_invoice(): void
+    {
+        config(['store.name' => 'CV Contoh']);
+        $order = $this->order();
+
+        $this->actingAs($order->customer, 'sanctum')->getJson("/api/orders/{$order->id}")
+            ->assertOk()->assertJsonPath('data.seller.name', 'CV Contoh');
+        $this->asAdmin()->getJson("/api/admin/orders/{$order->id}")
+            ->assertOk()->assertJsonPath('data.seller.name', 'CV Contoh');
+    }
+
     public function test_cancelled_order_cannot_be_paid(): void
     {
         $order = $this->order(1, ['status' => 'cancelled']);
