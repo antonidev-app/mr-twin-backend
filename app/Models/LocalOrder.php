@@ -99,6 +99,11 @@ class LocalOrder extends Model
         return $this->hasMany(LocalOrderStatusHistory::class)->orderBy('id');
     }
 
+    public function branch()
+    {
+        return $this->belongsTo(Branch::class);
+    }
+
     public function customer()
     {
         return $this->belongsTo(Customer::class);

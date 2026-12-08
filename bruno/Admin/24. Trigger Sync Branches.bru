@@ -1,0 +1,20 @@
+meta {
+  name: 24. Trigger Sync Branches
+  type: http
+  seq: 24
+}
+
+post {
+  url: {{base_url}}/api/admin/branches/sync
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{admin_token}}
+}
+
+docs {
+  Copies warehouses, then queues stock sync per active branch. Needs
+  `php artisan queue:work`.
+}

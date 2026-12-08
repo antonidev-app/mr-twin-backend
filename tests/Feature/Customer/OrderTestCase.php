@@ -19,6 +19,9 @@ abstract class OrderTestCase extends TestCase
 
     protected ProductDisplay $product;
 
+    /** What the faked item/detail.do answers; change it per test. */
+    protected array $accurateItem = ['availableToSell' => 3];
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -40,7 +43,7 @@ abstract class OrderTestCase extends TestCase
 
         Http::preventStrayRequests();
         Http::fake([
-            '*/accurate/api/item/detail.do*' => Http::response(['s' => true, 'd' => ['availableToSell' => 3]]),
+            '*/accurate/api/item/detail.do*' => fn () => Http::response(['s' => true, 'd' => $this->accurateItem]),
             '*/snap/v1/transactions' => Http::response(['token' => 'snap-token']),
         ]);
 

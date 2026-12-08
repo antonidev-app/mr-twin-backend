@@ -44,11 +44,46 @@ class SyncedItem extends Model
         return $this->hasMany(LocalOrderItem::class, 'item_id');
     }
 
+    public function branchStocks()
+    {
+        return $this->hasMany(BranchStock::class, 'item_id');
+    }
+
     /** Adds `reserved_quantity`: units held by storefront orders. */
     public function scopeWithReservedQuantity($query): void
     {
         $query->withSum([
             'orderItems as reserved_quantity' => fn ($q) => $q->whereHas('order', fn ($o) => $o->holdingStock()),
         ], DB::raw('quantity - restocked_quantity'));
+    }
+
+    /** Adds `branch_quantity` and `branch_reserved_quantity` for one branch. */
+    public function scopeWithBranchStock($query, int $branchId): void
+    {
+        $query->withSum([
+            'branchStocks as branch_quantity' => fn ($q) => $q->where('branch_id', $branchId),
+        ], 'quantity')->withSum([
+            'orderItems as branch_reserved_quantity' => fn ($q) => $q->whereHas(
+                'order',
+                fn ($o) => $o->holdingStock()->where('branch_id', $branchId),
+            ),
+        ], DB::raw('quantity - restocked_quantity'));
+    }
+
+    /**
+     * What can still be sold given Accurate's all-warehouse figure `$total`
+     * and, when buying from a branch, what is physically in it. The total is
+     * kept as a ceiling because it also accounts for Accurate's own orders.
+     * Needs the attributes added by the scopes above.
+     */
+    public function sellable(float $total, ?float $inBranch = null): float
+    {
+        $free = $total - (float) $this->reserved_quantity;
+
+        if ($inBranch !== null) {
+            $free = min($free, $inBranch - (float) $this->branch_reserved_quantity);
+        }
+
+        return max(0, $free);
     }
 }

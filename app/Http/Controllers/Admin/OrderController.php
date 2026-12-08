@@ -17,12 +17,14 @@ class OrderController extends Controller
     {
         $request->validate([
             'status' => ['nullable', Rule::in(self::STATUSES)],
+            'branch_id' => ['nullable', 'integer'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
 
         $orders = LocalOrder::query()
             ->with('customer')
             ->when($request->filled('status'), fn ($query) => $query->where('status', $request->string('status')))
+            ->when($request->filled('branch_id'), fn ($query) => $query->where('branch_id', $request->integer('branch_id')))
             ->latest()
             ->paginate($request->integer('per_page', 20));
 
@@ -102,6 +104,6 @@ class OrderController extends Controller
 
     protected function detail(LocalOrder $order): AdminOrderResource
     {
-        return new AdminOrderResource($order->load(['items', 'customer', 'statusHistories']));
+        return new AdminOrderResource($order->load(['items', 'customer', 'statusHistories', 'branch']));
     }
 }

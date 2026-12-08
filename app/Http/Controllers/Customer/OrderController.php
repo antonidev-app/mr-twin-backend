@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Customer;
 use App\Exceptions\Payment\MidtransException;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\OrderResource;
+use App\Models\Branch;
 use App\Models\LocalOrder;
 use App\Models\ProductDisplay;
 use App\Models\ShippingZone;
@@ -50,6 +51,13 @@ class OrderController extends Controller
         $customer = $request->user();
 
         $validated = $request->validate([
+            // Required once any branch sells online.
+            'branch_id' => [
+                Rule::requiredIf(fn () => Branch::sellingOnline()->exists()),
+                'nullable',
+                'integer',
+                Rule::exists('branches', 'id')->where('is_active', true)->whereNotNull('stock_synced_at'),
+            ],
             'items' => ['required', 'array', 'min:1'],
             'items.*.product_id' => ['required', 'integer', 'exists:product_display,id'],
             'items.*.quantity' => ['required', 'numeric', 'min:0.01'],
@@ -66,6 +74,7 @@ class OrderController extends Controller
         ]);
 
         $zone = ShippingZone::find($validated['shipping_zone_id'] ?? null);
+        $branch = Branch::find($validated['branch_id'] ?? null);
 
         // Gabung quantity per product_id kalau client kirim produk yang sama 2x.
         $requested = collect($validated['items'])
@@ -123,26 +132,32 @@ class OrderController extends Controller
                 'quantity' => $quantity,
                 'unit_price' => $price,
                 'available' => $availableToSell,
+                // Same live answer: what is physically in the chosen branch.
+                'in_branch' => $branch ? (float) (collect($detail['d']['detailWarehouseData'] ?? [])
+                    ->firstWhere('id', $branch->accurate_warehouse_id)['balance'] ?? 0) : null,
             ];
         }
 
-        $order = DB::transaction(function () use ($customer, $lineItems, $validated, $zone) {
+        $order = DB::transaction(function () use ($customer, $lineItems, $validated, $zone, $branch) {
             // Lock the item rows (in id order, to avoid deadlocks) so two
             // checkouts can't both count the same last unit as free.
             $itemIds = collect($lineItems)->map(fn ($li) => $li['item']->id)->sort()->values();
             SyncedItem::whereIn('id', $itemIds)->orderBy('id')->lockForUpdate()->get(['id']);
-            $reserved = SyncedItem::whereIn('id', $itemIds)
+            $locked = SyncedItem::whereIn('id', $itemIds)
                 ->withReservedQuantity()
+                ->when($branch, fn ($q) => $q->withBranchStock($branch->id))
                 ->get()
-                ->pluck('reserved_quantity', 'id');
+                ->keyBy('id');
 
             foreach ($lineItems as $li) {
-                $free = max(0, $li['available'] - (float) $reserved[$li['item']->id]);
+                $free = $locked[$li['item']->id]->sellable((float) $li['available'], $li['in_branch']);
 
                 if ($li['quantity'] > $free) {
                     // Thrown, not returned, so the transaction rolls back.
                     throw new HttpResponseException(response()->json([
-                        'message' => "Insufficient stock for {$li['item']->name}.",
+                        'message' => $branch
+                            ? "Stok {$li['item']->name} di {$branch->name} tidak cukup."
+                            : "Insufficient stock for {$li['item']->name}.",
                         'sku' => $li['item']->sku,
                         'available' => $free,
                     ], 422));
@@ -156,6 +171,8 @@ class OrderController extends Controller
                 'payment_status' => 'unpaid',
                 'expires_at' => now()->addMinutes(config('services.orders.payment_expiry_minutes')),
                 'total_amount' => collect($lineItems)->sum(fn ($li) => $li['unit_price'] * $li['quantity']) + ($zone?->rate ?? 0),
+                'branch_id' => $branch?->id,
+                'branch_name' => $branch?->name,
                 'company_name' => $customer->company_name,
                 'tax_id' => $customer->tax_id,
                 'shipping_zone_name' => $zone?->name,

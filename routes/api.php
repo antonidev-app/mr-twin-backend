@@ -4,6 +4,7 @@ use App\Http\Controllers\Accurate\AccurateConnectionController;
 use App\Http\Controllers\Admin\AuthController as AdminAuthController;
 use App\Http\Controllers\Admin\CategorySuggestionController as AdminCategorySuggestionController;
 use App\Http\Controllers\Admin\BannerController as AdminBannerController;
+use App\Http\Controllers\Admin\BranchController as AdminBranchController;
 use App\Http\Controllers\Admin\CustomerController as AdminCustomerController;
 use App\Http\Controllers\Admin\OrderController as AdminOrderController;
 use App\Http\Controllers\Admin\OrderReturnController as AdminOrderReturnController;
@@ -32,6 +33,7 @@ Route::prefix('catalog')->middleware('optional.customer')->group(function () {
     Route::get('categories', [ProductController::class, 'categories']);
     Route::get('banners', [BannerController::class, 'index']);
     Route::get('shipping-zones', [ProductController::class, 'shippingZones']);
+    Route::get('branches', [ProductController::class, 'branches']);
 });
 
 // Public customer auth.
@@ -132,6 +134,12 @@ Route::prefix('admin')->group(function () {
             Route::get('{return}', [AdminOrderReturnController::class, 'show']);
             Route::patch('{return}', [AdminOrderReturnController::class, 'update']);
             Route::put('{return}/refund', [AdminOrderReturnController::class, 'refund']);
+        });
+
+        Route::prefix('branches')->group(function () {
+            Route::get('/', [AdminBranchController::class, 'index']);
+            Route::post('sync', [AdminBranchController::class, 'sync'])->middleware('throttle:2,1');
+            Route::put('{branch}', [AdminBranchController::class, 'update']);
         });
 
         Route::prefix('shipping-zones')->group(function () {
