@@ -14,6 +14,11 @@ class ShippingZoneController extends Controller
         return response()->json(['data' => ShippingZone::orderBy('name')->get()]);
     }
 
+    public function show(ShippingZone $zone)
+    {
+        return response()->json(['data' => $zone]);
+    }
+
     public function store(Request $request)
     {
         $zone = ShippingZone::create($this->validated($request));

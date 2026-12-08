@@ -31,6 +31,11 @@ class CustomerController extends Controller
         return CustomerAdminResource::collection($customers);
     }
 
+    public function show(Customer $customer)
+    {
+        return new CustomerAdminResource($customer->load('priceCategory'));
+    }
+
     public function update(Request $request, Customer $customer)
     {
         $validated = $request->validate([

@@ -22,7 +22,10 @@ class OrderReturnController extends Controller
 
     public function index(Request $request)
     {
-        $request->validate(['status' => ['nullable', Rule::in(['requested', 'approved', 'rejected', 'received'])]]);
+        $request->validate([
+            'status' => ['nullable', Rule::in(['requested', 'approved', 'rejected', 'received'])],
+            'q' => ['nullable', 'string', 'max:100'],
+        ]);
 
         return OrderReturnResource::collection(
             OrderReturn::query()
@@ -32,6 +35,13 @@ class OrderReturnController extends Controller
                     'order',
                     fn ($order) => $order->where('branch_id', $request->user()->branch_id),
                 ))
+                ->when($request->filled('q'), function ($query) use ($request) {
+                    $like = '%'.$request->string('q').'%';
+                    // Grouped so the OR cannot widen the branch limit above.
+                    $query->where(fn ($query) => $query->where('return_number', 'ilike', $like)
+                        ->orWhereHas('order', fn ($order) => $order->where('order_number', 'ilike', $like)
+                            ->orWhereHas('customer', fn ($customer) => $customer->where('name', 'ilike', $like))));
+                })
                 ->latest('id')
                 ->paginate(20)
         );

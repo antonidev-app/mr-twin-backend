@@ -18,6 +18,8 @@ class OrderController extends Controller
         $request->validate([
             'status' => ['nullable', Rule::in(self::STATUSES)],
             'branch_id' => ['nullable', 'integer'],
+            'q' => ['nullable', 'string', 'max:100'],
+            'accurate' => ['nullable', Rule::in(['pending'])],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
 
@@ -26,6 +28,16 @@ class OrderController extends Controller
             ->when($request->filled('status'), fn ($query) => $query->where('status', $request->string('status')))
             ->when($request->filled('branch_id'), fn ($query) => $query->where('branch_id', $request->integer('branch_id')))
             ->when(! $request->user()->isCentral(), fn ($query) => $query->where('branch_id', $request->user()->branch_id))
+            ->when($request->filled('q'), function ($query) use ($request) {
+                $like = '%'.$request->string('q').'%';
+                // Grouped so the OR cannot widen the branch limit above.
+                $query->where(fn ($query) => $query->where('order_number', 'ilike', $like)
+                    ->orWhereHas('customer', fn ($customer) => $customer
+                        ->where('name', 'ilike', $like)->orWhere('email', 'ilike', $like)));
+            })
+            // Paid sales nobody has entered into Accurate yet.
+            ->when($request->filled('accurate'), fn ($query) => $query->where('payment_status', 'paid')
+                ->where('status', '!=', 'cancelled')->whereNull('accurate_recorded_at'))
             ->latest()
             ->paginate($request->integer('per_page', 20));
 
