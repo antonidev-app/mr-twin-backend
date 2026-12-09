@@ -1,6 +1,7 @@
 <?php
 
 use App\Jobs\SyncAccurateCategoriesJob;
+use App\Jobs\SyncAccurateCustomersJob;
 use App\Jobs\SyncAccurateItemPricesJob;
 use App\Jobs\SyncAccurateItemsJob;
 use App\Jobs\SyncAccurateWarehousesJob;
@@ -27,3 +28,6 @@ Schedule::job(new SyncAccurateItemPricesJob)->everyThirtyMinutes()->withoutOverl
 // Warehouses, then stock per active branch. Hourly: each branch costs a few
 // hundred requests.
 Schedule::job(new SyncAccurateWarehousesJob)->hourly()->withoutOverlapping()->onOneServer();
+
+// Customers and their price category. Nightly: about 2,000 requests.
+Schedule::job(new SyncAccurateCustomersJob)->dailyAt('01:00')->timezone('Asia/Makassar')->onOneServer();

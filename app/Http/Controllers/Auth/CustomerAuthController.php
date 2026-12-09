@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Auth;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\CustomerResource;
 use App\Models\Customer;
+use App\Services\Auth\Contact;
 use App\Services\Auth\LoginThrottle;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -36,19 +37,31 @@ class CustomerAuthController extends Controller
     public function login(Request $request, LoginThrottle $throttle)
     {
         $validated = $request->validate([
-            'email' => ['required', 'email'],
+            // An email or a verified mobile number; `email` is the older field name.
+            'identifier' => ['required_without:email', 'string', 'max:255'],
+            'email' => ['required_without:identifier', 'string', 'max:255'],
             'password' => ['required', 'string'],
         ]);
 
-        $throttle->attempt($request, 'customer');
+        $identifier = trim($validated['identifier'] ?? $validated['email']);
+        $contact = Contact::parse($identifier);
+        // "+62812..." and "0812..." share one attempt counter.
+        $account = $contact?->value ?? $identifier;
 
-        $customer = Customer::where('email', $validated['email'])->first();
+        $throttle->attempt($request, 'customer', $account);
+
+        $customer = match (true) {
+            $contact === null => null,
+            $contact->isEmail => Customer::where('email', $identifier)->first()
+                ?? Customer::where('email', $contact->value)->first(),
+            default => Customer::where('verified_phone', $contact->value)->first(),
+        };
 
         if (! $customer || ! Hash::check($validated['password'], $customer->password)) {
             return response()->json(['message' => 'Invalid credentials.'], 401);
         }
 
-        $throttle->succeeded($request, 'customer');
+        $throttle->succeeded($request, 'customer', $account);
 
         return response()->json([
             'customer' => new CustomerResource($customer),

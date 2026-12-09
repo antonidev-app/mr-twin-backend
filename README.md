@@ -93,6 +93,12 @@ Drop `--sync` on the CLI form to dispatch to the queue the same way; add `--dry-
 
 Both jobs are also scheduled every 30 minutes (`routes/console.php`) once `php artisan schedule:work` (or a real cron calling `schedule:run`) is running.
 
+**Customers** (needs the `customer_view` scope): `php artisan accurate:sync-customers --sync`, `POST /api/admin/sync/customers`, or nightly at 01:00 WITA. About 208k rows, ~15 minutes, copied into `synced_customers` (name, normalised phone/email, price category, suspended). Suspended records and records without a usable phone or email are not kept. These are not login accounts; nothing is written to Accurate. `tier_conflict` marks active records that share a phone or email but not a price category.
+
+**Branch pricing.** Accurate prices each tier per branch. `synced_item_prices` holds the default branch's price and `synced_item_branch_prices` only the differences. A warehouse takes its prices from the Accurate branch chosen in the backoffice (Cabang → Edit); without one it sells at the default branch's price. Catalog and checkout both use `ProductDisplay::priceFor()`.
+
+**Account activation.** `POST /api/auth/activation/code` (`identifier`: mobile number or email) then `POST /api/auth/activation` (`identifier`, `code`, `password`, `password_confirmation`). Codes go only to contacts of active Accurate customers (or already activated accounts); the answer is the same either way. WhatsApp via Fonnte (`FONNTE_TOKEN`); email only for customers without a phone. Without a token on a local machine the message is written to `storage/logs`. The tier is the single non-default tier among records sharing the proven contact, and is refreshed after each customer sync unless an admin chose one.
+
 Synced data lands in `synced_items` / `synced_categories` — raw mirrors, untouched by curation. Nothing is customer-visible until an admin publishes it via `product_display`, through `GET/PUT /api/admin/products/{item}` and `POST/DELETE /api/admin/products/{item}/images` (admin token) — a proper curation UI is `mr-twin-backoffice`'s job, not built in this repo.
 
 `POST /api/admin/products/{item}/ai-draft` (admin token) can draft `display_name`/`description`/`display_category`/`brand` for a single item by asking OpenAI to research it (web search + Structured Outputs, `App\Services\Ai\OpenAiClient`) — it only returns the draft, it never writes to `product_display` itself, so it's safe to call speculatively and just discard the result.

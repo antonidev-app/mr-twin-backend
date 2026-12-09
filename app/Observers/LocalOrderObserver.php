@@ -12,6 +12,12 @@ class LocalOrderObserver
     {
         if ($order->wasChanged('status')) {
             $order->loadMissing(['items', 'customer', 'branch']);
+
+            // Accounts activated by WhatsApp have no email.
+            if (! $order->customer->email) {
+                return;
+            }
+
             Mail::to($order->customer->email)->queue(new OrderStatusUpdatedMail($order));
         }
     }

@@ -47,25 +47,19 @@ class AccurateItemMapper
     }
 
     /**
-     * Resolve the retail-facing price from an item/detail.do payload.
+     * The general price from an item/detail.do payload.
      *
      * item/list.do's `unitPrice` (what synced_items.unit_price mirrors) is
-     * often 0 or a wholesale/B2B tier price — this store prices per
-     * "price category" instead (detailSellingPrice, detail.do-only). The
-     * category flagged `defaultCategory: true` (named "USER" in this
-     * company's Accurate setup) is Accurate's own designation for the
-     * general/retail price, so that's what a public storefront should show.
-     * Falls back to the plain `unitPrice` field if no default-category price
-     * (or no positive price at all) is found, rather than surfacing null.
+     * often 0 or a wholesale/B2B tier price — this store prices per "price
+     * category" instead (detailSellingPrice, detail.do-only). The category
+     * flagged `defaultCategory` (named "USER" here) is the retail price, taken
+     * at Accurate's default branch. Falls back to `unitPrice` rather than null.
      */
     public static function resolveRetailPrice(array $detail): ?float
     {
-        foreach ($detail['detailSellingPrice'] ?? [] as $row) {
-            $isDefault = (bool) ($row['priceCategory']['defaultCategory'] ?? false);
-            $price = (float) ($row['price'] ?? 0);
-
-            if ($isDefault && $price > 0) {
-                return $price;
+        foreach (self::toPriceRows($detail) as $row) {
+            if ($row['branch_id'] === null && $row['is_default']) {
+                return $row['price'];
             }
         }
 
@@ -75,33 +69,47 @@ class AccurateItemMapper
     }
 
     /**
-     * Every priced tier from an item/detail.do payload's detailSellingPrice
-     * (unlike resolveRetailPrice(), which only picks the default-category
-     * row) — one row per Accurate price category this store has configured
-     * a positive price for.
+     * Positive prices from detailSellingPrice, which has one row per branch and
+     * price category. `branch_id` null is the price at Accurate's default
+     * branch; other branches are listed only where they charge something else.
      *
-     * @return array<int, array{accurate_id: int, name: ?string, is_default: bool, price: float}>
+     * @return array<int, array{accurate_id: int, name: ?string, is_default: bool, price: float, branch_id: ?int}>
      */
-    public static function toTierPriceRows(array $detail): array
+    public static function toPriceRows(array $detail): array
     {
-        $rows = [];
+        $baseUnit = $detail['unit1Id'] ?? null;
+        $base = [];
+        $others = [];
 
         foreach ($detail['detailSellingPrice'] ?? [] as $row) {
             $category = $row['priceCategory'] ?? null;
             $price = (float) ($row['price'] ?? 0);
+            $otherUnit = $baseUnit && isset($row['unit']['id']) && $row['unit']['id'] != $baseUnit;
 
-            if (! $category || ! isset($category['id']) || $price <= 0) {
+            if (! isset($category['id']) || $price <= 0 || $otherUnit) {
                 continue;
             }
 
-            $rows[] = [
+            $branch = $row['branch'] ?? null;
+            $isBase = ! $branch || ($branch['defaultBranch'] ?? false);
+
+            $entry = [
                 'accurate_id' => $category['id'],
                 'name' => $category['name'] ?? null,
                 'is_default' => (bool) ($category['defaultCategory'] ?? false),
                 'price' => $price,
+                'branch_id' => $isBase ? null : (int) $branch['id'],
             ];
+
+            if ($isBase) {
+                $base[$category['id']] = $entry;
+            } else {
+                $others[$branch['id'].'-'.$category['id']] = $entry;
+            }
         }
 
-        return $rows;
+        $differing = array_filter($others, fn ($entry) => $entry['price'] !== ($base[$entry['accurate_id']]['price'] ?? null));
+
+        return [...array_values($base), ...array_values($differing)];
     }
 }

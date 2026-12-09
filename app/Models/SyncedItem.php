@@ -34,6 +34,11 @@ class SyncedItem extends Model
         return $this->belongsTo(SyncedCategory::class, 'category_id', 'accurate_id');
     }
 
+    public function branchPrices()
+    {
+        return $this->hasMany(SyncedItemBranchPrice::class, 'item_id');
+    }
+
     public function tierPrices()
     {
         return $this->hasMany(SyncedItemPrice::class, 'item_id');

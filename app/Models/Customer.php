@@ -20,6 +20,9 @@ class Customer extends Authenticatable
         'phone',
         'password',
         'price_category_id',
+        'tier_set_by_admin',
+        'verified_phone',
+        'verified_email',
         'company_name',
         'tax_id',
         'company_address',
@@ -34,6 +37,7 @@ class Customer extends Authenticatable
     {
         return [
             'password' => 'hashed',
+            'tier_set_by_admin' => 'boolean',
         ];
     }
 

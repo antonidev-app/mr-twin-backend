@@ -45,6 +45,11 @@ return [
         'session_ttl_minutes' => (int) env('ACCURATE_SESSION_TTL_MINUTES', 25),
     ],
 
+    'fonnte' => [
+        'token' => env('FONNTE_TOKEN'),
+        'daily_limit' => (int) env('FONNTE_DAILY_LIMIT', 500),
+    ],
+
     'openai' => [
         'api_key' => env('OPENAI_API_KEY'),
         'model' => env('OPENAI_MODEL', 'gpt-5.1'),

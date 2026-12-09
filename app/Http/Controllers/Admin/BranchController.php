@@ -6,7 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Jobs\SyncAccurateBranchStockJob;
 use App\Jobs\SyncAccurateWarehousesJob;
 use App\Models\Branch;
+use App\Services\Accurate\AccurateClient;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Validation\ValidationException;
 
 class BranchController extends Controller
@@ -18,6 +20,18 @@ class BranchController extends Controller
                 ->withCount('stocks as stocked_items')
                 ->orderByDesc('is_active')->orderBy('name')->get(),
         ]);
+    }
+
+    /** Accurate branches a warehouse can take its prices from. */
+    public function priceBranches(AccurateClient $client)
+    {
+        $branches = Cache::remember('accurate.price_branches', now()->addDay(), fn () => collect(
+            $client->request('GET', 'branch/list.do', ['fields' => 'id,name,suspended', 'sp.pageSize' => 100])['d'] ?? []
+        )->reject(fn ($b) => $b['suspended'] ?? false)
+            ->map(fn ($b) => ['id' => $b['id'], 'name' => $b['name']])
+            ->sortBy('name')->values()->all());
+
+        return response()->json(['data' => $branches]);
     }
 
     public function show(Branch $branch)
@@ -35,6 +49,8 @@ class BranchController extends Controller
             'latitude' => ['nullable', 'required_with:longitude', 'numeric', 'between:-90,90'],
             'longitude' => ['nullable', 'required_with:latitude', 'numeric', 'between:-180,180'],
             'is_active' => ['required', 'boolean'],
+            'price_branch_id' => ['sometimes', 'nullable', 'integer'],
+            'price_branch_name' => ['sometimes', 'nullable', 'string', 'max:150'],
         ]);
 
         if ($data['is_active'] && $branch->warehouse_suspended) {

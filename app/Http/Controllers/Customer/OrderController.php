@@ -10,9 +10,8 @@ use App\Models\LocalOrder;
 use App\Models\ProductDisplay;
 use App\Models\ShippingZone;
 use App\Models\SyncedItem;
-use App\Models\SyncedPriceCategory;
 use App\Services\Accurate\AccurateClient;
-use App\Services\Accurate\AccurateItemMapper;
+use App\Services\Accurate\TierPriceSyncer;
 use App\Services\Orders\OrderWorkflow;
 use App\Services\Payment\MidtransClient;
 use Illuminate\Http\Exceptions\HttpResponseException;
@@ -28,6 +27,7 @@ class OrderController extends Controller
         protected AccurateClient $accurateClient,
         protected MidtransClient $midtransClient,
         protected OrderWorkflow $workflow,
+        protected TierPriceSyncer $tierPrices,
     ) {}
 
     public function index(Request $request)
@@ -116,19 +116,11 @@ class OrderController extends Controller
 
             $availableToSell = $detail['d']['availableToSell'] ?? 0;
 
-            // Harga SELALU dihitung server-side — tidak pernah percaya harga dari
-            // client. Urutan preferensi: price_override hasil kurasi (harus sama
-            // dengan yang tampil di katalog), lalu retail price live dari
-            // detail.do yang baru saja dipanggil di atas (Accurate `unitPrice`
-            // di synced_items sering 0/salah — lihat AccurateItemMapper::resolveRetailPrice()),
-            // baru fallback ke unit_price mentah supaya checkout tidak pernah gagal
-            // total karena harga tidak ditemukan.
-            // A customer assigned to a price category is charged that category's
-            // price — the same one the catalog shows them (ProductDisplay::priceFor).
-            $price = $this->customerTierPrice($customer, $detail['d'] ?? [])
-                ?? $productDisplay->price_override
-                ?? AccurateItemMapper::resolveRetailPrice($detail['d'] ?? [])
-                ?? (float) $item->unit_price;
+            // The price is always worked out here, never taken from the client:
+            // the same rule as the catalog, on the prices just read live.
+            $this->tierPrices->store($item->id, $detail['d'] ?? []);
+            $item->load('tierPrices.priceCategory', 'branchPrices.priceCategory');
+            $price = $productDisplay->priceFor($customer, $branch?->price_branch_id) ?? 0.0;
 
             $lineItems[] = [
                 'item' => $item,
@@ -294,29 +286,5 @@ class OrderController extends Controller
         } catch (MidtransException $e) {
             Log::error('checkout.payment_token_failed', ['order_id' => $order->id, 'error' => $e->getMessage()]);
         }
-    }
-
-    /**
-     * Price of this item in the customer's own price category, read from the
-     * live item/detail.do payload; null when the customer has no category or
-     * Accurate has no positive price for it (caller falls back to the default).
-     */
-    protected function customerTierPrice($customer, array $detail): ?float
-    {
-        if (! $customer->price_category_id) {
-            return null;
-        }
-
-        $accurateCategoryId = SyncedPriceCategory::query()
-            ->whereKey($customer->price_category_id)
-            ->value('accurate_id');
-
-        foreach (AccurateItemMapper::toTierPriceRows($detail) as $row) {
-            if ((int) $row['accurate_id'] === (int) $accurateCategoryId) {
-                return $row['price'];
-            }
-        }
-
-        return null;
     }
 }

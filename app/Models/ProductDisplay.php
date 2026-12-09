@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Closure;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 
@@ -51,31 +52,36 @@ class ProductDisplay extends Model
     }
 
     /**
-     * Tier-aware price: a customer with a price_category_id sees that tier's
-     * synced_item_prices row (if Accurate has one) instead of the general
-     * effective_price. No tier, no matching row, or price <= 0 all fall back
-     * to effective_price — same as guests get today.
+     * What this customer pays at a branch, for both the catalog and checkout.
+     * Their tier's price, else the default tier's ("USER"), else the copy kept
+     * on this record. `$priceBranchId` is the Accurate branch being sold from;
+     * without one, or where it charges the same, the default branch's price.
      */
-    public function priceFor(?Customer $customer): ?float
+    public function priceFor(?Customer $customer, ?int $priceBranchId = null): ?float
     {
         if ($customer?->price_category_id) {
-            $tierPrice = $this->item?->tierPrices
-                ->firstWhere('price_category_id', $customer->price_category_id);
+            $price = $this->syncedPrice(
+                fn ($row) => $row->price_category_id === $customer->price_category_id,
+                $priceBranchId,
+            );
 
-            if ($tierPrice && (float) $tierPrice->price > 0) {
-                return (float) $tierPrice->price;
+            if ($price !== null) {
+                return $price;
             }
         }
 
-        // Guests (and customers without a tier) get the default price category
-        // ("USER"): the curated override first, then the synced default tier row.
-        if ($this->price_override !== null) {
-            return (float) $this->price_override;
-        }
+        return $this->syncedPrice(fn ($row) => (bool) $row->priceCategory?->is_default, $priceBranchId)
+            ?? $this->effective_price;
+    }
 
-        $defaultTier = $this->item?->tierPrices
-            ->first(fn ($tierPrice) => $tierPrice->priceCategory?->is_default && (float) $tierPrice->price > 0);
+    private function syncedPrice(Closure $matches, ?int $priceBranchId): ?float
+    {
+        $usable = fn ($row) => (float) $row->price > 0 && $matches($row);
 
-        return $defaultTier ? (float) $defaultTier->price : $this->effective_price;
+        $row = ($priceBranchId
+            ? $this->item?->branchPrices->where('accurate_branch_id', $priceBranchId)->first($usable)
+            : null) ?? $this->item?->tierPrices->first($usable);
+
+        return $row ? (float) $row->price : null;
     }
 }

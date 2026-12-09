@@ -39,6 +39,7 @@ class SyncAccurateItemPricesJob implements ShouldQueue
         public bool $includeSuspended = false,
         public bool $continue = true,
         public bool $inStockOnly = false,
+        public int $requestTimeout = 60,
     ) {}
 
     public function middleware(): array
@@ -61,7 +62,7 @@ class SyncAccurateItemPricesJob implements ShouldQueue
             $queries = $chunk->mapWithKeys(fn ($item) => [$item->id => ['id' => $item->accurate_id]])->all();
 
             try {
-                $details = $client->getMany('item/detail.do', $queries);
+                $details = $client->getMany('item/detail.do', $queries, $this->requestTimeout);
             } catch (\Throwable $e) {
                 Log::warning('accurate.sync_item_prices.batch_failed', ['error' => $e->getMessage()]);
                 $failed += $chunk->count();
@@ -89,7 +90,7 @@ class SyncAccurateItemPricesJob implements ShouldQueue
         // Keep draining the backlog, but never spin when nothing succeeded
         // (e.g. Accurate is down) — the schedule will try again later.
         if ($this->continue && $done > 0 && $this->pending()->exists()) {
-            static::dispatch($this->limit, $this->includeSuspended, true, $this->inStockOnly)->delay(now()->addSeconds(5));
+            static::dispatch($this->limit, $this->includeSuspended, true, $this->inStockOnly, $this->requestTimeout)->delay(now()->addSeconds(5));
         }
     }
 
