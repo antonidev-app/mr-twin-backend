@@ -144,15 +144,15 @@ class AccurateClient
      * @param  array<int|string, array<string, mixed>>  $queries  keyed query params
      * @return array<int|string, array|null>
      */
-    public function getMany(string $endpoint, array $queries): array
+    public function getMany(string $endpoint, array $queries, int $timeout = 60): array
     {
         $connection = $this->ensureSession();
         $url = rtrim((string) $connection->session_host, '/')."/accurate/api/{$endpoint}";
 
-        $responses = Http::pool(function (Pool $pool) use ($queries, $url, $connection) {
+        $responses = Http::pool(function (Pool $pool) use ($queries, $url, $connection, $timeout) {
             foreach ($queries as $key => $query) {
                 $pool->as((string) $key)
-                    ->connectTimeout(5)->timeout(60)->asForm()
+                    ->connectTimeout(5)->timeout($timeout)->asForm()
                     ->withHeaders([
                         'Accept' => 'application/json',
                         'Authorization' => 'Bearer '.$connection->access_token,

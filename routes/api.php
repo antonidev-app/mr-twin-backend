@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Accurate\AccurateConnectionController;
+use App\Http\Controllers\Admin\AccurateCustomerController as AdminAccurateCustomerController;
 use App\Http\Controllers\Admin\AuthController as AdminAuthController;
 use App\Http\Controllers\Admin\CategorySuggestionController as AdminCategorySuggestionController;
 use App\Http\Controllers\Admin\BannerController as AdminBannerController;
@@ -15,6 +16,7 @@ use App\Http\Controllers\Admin\ProductController as AdminProductController;
 use App\Http\Controllers\Admin\ShippingZoneController as AdminShippingZoneController;
 use App\Http\Controllers\Admin\SyncController as AdminSyncController;
 use App\Http\Controllers\Admin\UserController as AdminUserController;
+use App\Http\Controllers\Auth\CustomerActivationController;
 use App\Http\Controllers\Auth\CustomerAuthController;
 use App\Http\Controllers\Auth\CustomerPasswordController;
 use App\Http\Controllers\Catalog\BannerController;
@@ -44,6 +46,11 @@ Route::prefix('catalog')->middleware('optional.customer')->group(function () {
 Route::prefix('auth')->group(function () {
     Route::post('register', [CustomerAuthController::class, 'register']);
     Route::post('login', [CustomerAuthController::class, 'login'])->middleware('throttle:login');
+
+    Route::post('activation/code', [CustomerActivationController::class, 'requestCode'])
+        ->middleware(['throttle:5,1,activation-code', 'throttle:30,60,activation-code-hour']);
+    Route::post('activation', [CustomerActivationController::class, 'activate'])
+        ->middleware('throttle:10,1,activation');
 
     Route::middleware('throttle:5,1')->group(function () {
         Route::post('forgot-password', [CustomerPasswordController::class, 'forgot']);
@@ -130,12 +137,15 @@ Route::prefix('admin')->group(function () {
                 Route::post('items', [AdminSyncController::class, 'syncItems']);
                 Route::post('categories', [AdminSyncController::class, 'syncCategories']);
                 Route::post('price-categories', [AdminSyncController::class, 'syncPriceCategories']);
+                Route::post('customers', [AdminSyncController::class, 'syncCustomers']);
                 Route::get('logs', [AdminSyncController::class, 'logs']);
                 Route::get('status', [AdminSyncController::class, 'status']);
             });
 
             Route::get('price-categories', [AdminPriceCategoryController::class, 'index']);
             Route::get('categories/suggest', [AdminCategorySuggestionController::class, 'index']);
+
+            Route::get('accurate-customers', [AdminAccurateCustomerController::class, 'index']);
 
             Route::prefix('customers')->group(function () {
                 Route::get('/', [AdminCustomerController::class, 'index']);
@@ -172,6 +182,7 @@ Route::prefix('admin')->group(function () {
             Route::prefix('branches')->group(function () {
                 Route::get('/', [AdminBranchController::class, 'index']);
                 Route::post('sync', [AdminBranchController::class, 'sync'])->middleware('throttle:2,1');
+                Route::get('price-branches', [AdminBranchController::class, 'priceBranches']);
                 Route::get('{branch}', [AdminBranchController::class, 'show']);
                 Route::put('{branch}', [AdminBranchController::class, 'update']);
             });

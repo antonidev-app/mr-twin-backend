@@ -38,11 +38,12 @@ class MidtransClient
                 'order_id' => $midtransOrderId,
                 'gross_amount' => $grossAmount,
             ],
-            'customer_details' => [
+            // Filtered: an account activated by WhatsApp has no email.
+            'customer_details' => array_filter([
                 'first_name' => $order->customer->name,
                 'email' => $order->customer->email,
                 'phone' => $order->shipping_phone,
-            ],
+            ]),
             'item_details' => [[
                 'id' => $order->order_number,
                 'price' => $grossAmount,

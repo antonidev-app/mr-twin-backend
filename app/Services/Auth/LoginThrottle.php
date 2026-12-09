@@ -15,9 +15,9 @@ class LoginThrottle
     public const MAX_ATTEMPTS = 5;
 
     /** Call before checking the password. Counts the attempt, or aborts with 429. */
-    public function attempt(Request $request, string $scope): void
+    public function attempt(Request $request, string $scope, ?string $account = null): void
     {
-        $key = $this->key($request, $scope);
+        $key = $this->key($request, $scope, $account);
 
         // Count first: parallel requests can't all slip through before any is recorded.
         if (RateLimiter::hit($key) > self::MAX_ATTEMPTS) {
@@ -29,13 +29,13 @@ class LoginThrottle
         }
     }
 
-    public function succeeded(Request $request, string $scope): void
+    public function succeeded(Request $request, string $scope, ?string $account = null): void
     {
-        RateLimiter::clear($this->key($request, $scope));
+        RateLimiter::clear($this->key($request, $scope, $account));
     }
 
-    private function key(Request $request, string $scope): string
+    private function key(Request $request, string $scope, ?string $account): string
     {
-        return "login:{$scope}:".Str::lower($request->input('email')).'|'.$request->ip();
+        return "login:{$scope}:".Str::lower($account ?? $request->input('email')).'|'.$request->ip();
     }
 }

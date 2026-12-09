@@ -16,7 +16,7 @@ class ProductResource extends JsonResource
             'id' => $this->id,
             'name' => $this->effective_name,
             'sku' => $this->item->sku,
-            'price' => (float) $this->priceFor($customer),
+            'price' => (float) $this->priceFor($customer, $request->attributes->get('price_branch_id')),
             'stock' => $this->item->sellable(
                 (float) $this->item->stock,
                 // Only present when the request named a branch.

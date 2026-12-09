@@ -27,7 +27,7 @@ class ProductController extends Controller
         ]);
 
         $products = ProductDisplay::query()
-            ->with(self::productRelations(self::branchId($request)))
+            ->with(self::productRelations(self::branch($request)))
             ->where('is_published', true)
             ->when($validated['display_category'] ?? null, fn ($q, $v) => $q->where('display_category', $v))
             ->when($validated['brand'] ?? null, fn ($q, $v) => $q->where('brand', $v))
@@ -54,7 +54,7 @@ class ProductController extends Controller
     {
         abort_unless($product->is_published, 404);
 
-        return new ProductResource($product->load(self::productRelations(self::branchId($request))));
+        return new ProductResource($product->load(self::productRelations(self::branch($request))));
     }
 
     public function related(Request $request, ProductDisplay $product)
@@ -66,7 +66,7 @@ class ProductController extends Controller
         }
 
         $related = ProductDisplay::query()
-            ->with(self::productRelations(self::branchId($request)))
+            ->with(self::productRelations(self::branch($request)))
             ->where('is_published', true)
             ->where('display_category', $product->display_category)
             ->where('id', '!=', $product->id)
@@ -92,22 +92,29 @@ class ProductController extends Controller
         return response()->json(['data' => $zones]);
     }
 
-    /** The branch whose stock the visitor wants to see, if any. */
-    protected static function branchId(Request $request): ?int
+    /** The branch the visitor shops at, if any: it decides stock and price. */
+    protected static function branch(Request $request): ?Branch
     {
         $validated = $request->validate([
             'branch_id' => ['nullable', 'integer', Rule::exists('branches', 'id')->where('is_active', true)],
         ]);
 
-        return isset($validated['branch_id']) ? (int) $validated['branch_id'] : null;
+        $branch = Branch::find($validated['branch_id'] ?? null);
+
+        // Read by ProductResource.
+        $request->attributes->set('price_branch_id', $branch?->price_branch_id);
+
+        return $branch;
     }
 
-    protected static function productRelations(?int $branchId = null): array
+    protected static function productRelations(?Branch $branch = null): array
     {
         return [
             'item' => fn ($q) => $q->withReservedQuantity()
-                ->when($branchId, fn ($q) => $q->withBranchStock($branchId)),
+                ->when($branch, fn ($q) => $q->withBranchStock($branch->id)),
             'item.tierPrices.priceCategory',
+            'item.branchPrices' => fn ($q) => $q->where('accurate_branch_id', $branch?->price_branch_id ?? 0),
+            'item.branchPrices.priceCategory',
         ];
     }
 
